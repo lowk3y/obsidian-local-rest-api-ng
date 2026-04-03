@@ -1,5 +1,6 @@
 import {
   apiVersion,
+  getAllTags,
   App,
   CachedMetadata,
   Command,
@@ -1140,6 +1141,32 @@ export default class RequestHandler {
     );
   }
 
+  async tagsGet(req: express.Request, res: express.Response): Promise<void> {
+    const tagCounts: Record<string, number> = {};
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      const cache = this.app.metadataCache.getFileCache(file);
+      if (!cache) continue;
+      const fileTags = getAllTags(cache);
+      if (!fileTags) continue;
+      for (const rawTag of fileTags) {
+        const tag = rawTag.startsWith("#") ? rawTag.slice(1) : rawTag;
+        tagCounts[tag] = (tagCounts[tag] || 0) + 1;
+        // Roll up parent prefixes to match Obsidian's sidebar tag counts
+        const parts = tag.split("/");
+        let parent = parts[0];
+        for (let i = 1; i < parts.length; i++) {
+          tagCounts[parent] = (tagCounts[parent] || 0) + 1;
+          parent += "/" + parts[i];
+        }
+      }
+    }
+    const tags: { name: string; count: number }[] = [];
+    for (const [tag, count] of Object.entries(tagCounts)) {
+      tags.push({ name: tag, count });
+    }
+    res.json({ tags });
+  }
+
   async commandGet(req: express.Request, res: express.Response): Promise<void> {
     const commands: Command[] = [];
     for (const commandName in this.app.commands.commands) {
@@ -1552,6 +1579,7 @@ export default class RequestHandler {
       .post(this.periodicPost.bind(this))
       .delete(this.periodicDelete.bind(this));
 
+    this.api.route("/tags/").get(this.tagsGet.bind(this));
     this.api.route("/commands/").get(this.commandGet.bind(this));
     this.api.route("/commands/:commandId/").post(this.commandPost.bind(this));
 

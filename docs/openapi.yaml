@@ -471,6 +471,45 @@ paths:
         Update the content of the active file open in Obsidian.
       tags:
         - "Active File"
+  /tags/:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                properties:
+                  tags:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - name
+                        - count
+                      properties:
+                        name:
+                          type: string
+                          description: The tag name without leading hash.
+                        count:
+                          type: integer
+                          description: >
+                            Number of files containing this tag. For hierarchical
+                            tags (e.g. food/recipe/pasta), parent prefixes
+                            (food, food/recipe) are also incremented, matching
+                            Obsidian's sidebar behaviour.
+                type: object
+          description: A list of all tags in the vault with their counts.
+        "401":
+          description: "Authorization failure"
+      operationId: tagsGet
+      summary: |
+        Return all tags in the vault with occurrence counts.
+      description: >
+        Scans every markdown file and aggregates both inline (#tag) and
+        frontmatter tags. Hierarchical tags are rolled up so that
+        #food/recipe/pasta also counts toward #food/recipe and #food.
+      tags:
+        - "Tags"
   /commands/:
     get:
       responses:
