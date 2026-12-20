@@ -244,6 +244,15 @@ info:
     **Authentication** — all requests require a Bearer token. In the **Try It** panel, expand the **Security** section and paste the API key shown in Obsidian under **Settings → Local REST API with MCP**. Failed authentication is throttled: ten wrong keys from one source within a minute and further wrong keys are refused with `429` until the minute is up, so if you paste the wrong key, correct it rather than retrying. Requests with the correct key are never delayed.
     
     **Certificate warning** — the plugin generates its own certificate authority on first run and serves a TLS certificate signed by it. Most browsers will block requests to an untrusted certificate, so you may need to download the certificate authority from `/obsidian-local-rest-api.crt` and add it as a trusted authority in your OS or browser settings before requests will go through. The steps vary by environment — search for "trust self-signed certificate" plus your OS or browser name if you're unsure. If that proves too cumbersome, you can enable the insecure HTTP server in your plugin settings instead and select "HTTP (insecure mode)" from the **Try It** section.
+    
+    ## Security filtering
+    
+    This build is Local REST API NG, a fork that filters vault access through rules in `access-rules.conf` in the plugin directory. With filtering on (the default) and the default policy at deny, a note is reachable only when a rule or the global allow tag allows it.
+    
+    - A denied path answers `403` with `errorCode` `40300` whether or not a note exists there, so a `403` does not reveal which denied notes exist.
+    - With read-only mode on, every write answers `403` with `errorCode` `40301`, whether or not filtering is on.
+    - Directory listings, search results, the tag list, links, backlinks and event streams leave denied notes out.
+    - Routes, MCP tools, events and state from other plugins are refused unless `allowUnfilteredExtensions` is on, because the access rules cannot apply to them.
   title: "Local REST API for Obsidian"
   version: "1.0"
 openapi: "3.2.0"
@@ -1713,7 +1722,7 @@ paths:
         | `metadataCache` | `changed`, `deleted`, `resolve`, `resolved` |
         | `workspace` | `file-open`, `active-leaf-change`, `layout-change` |
         
-        Plugins extending this server can add their own events, with their plugin id as `{emitter}`. The payload of an extension's event is whatever that extension's serializer returns, plus `emitter` and `event`. Anything else gets a `404` whose `supportedEvents` field lists everything currently available. Some events are left out on purpose. `quick-preview` and `editor-change` fire on every keystroke and carry the note's text, `editor-paste` and `editor-drop` carry clipboard and drag data, and the menu and window events carry UI objects. `/events/` and `/events/{emitter}/` return `400`, because Obsidian has no way to listen for every event at once.
+        Plugins extending this server can add their own events, with their plugin id as `{emitter}`, when extensions are allowed in the security filtering settings (`allowUnfilteredExtensions`, off by default). The payload of an extension's event is whatever that extension's serializer returns, plus `emitter` and `event`. Anything else gets a `404` whose `supportedEvents` field lists everything currently available. Some events are left out on purpose. `quick-preview` and `editor-change` fire on every keystroke and carry the note's text, `editor-paste` and `editor-drop` carry clipboard and drag data, and the menu and window events carry UI objects. `/events/` and `/events/{emitter}/` return `400`, because Obsidian has no way to listen for every event at once.
         
         To react to a note's frontmatter changing, use `metadataCache` `changed` rather than `vault` `modify`. `modify` fires before Obsidian has re-read the file's metadata, so its frontmatter can be stale.
         
@@ -1741,7 +1750,7 @@ paths:
         
         When signed URLs are enabled, `url` is signed and opens the stream without an `Authorization` header, so it can be handed to an `EventSource`, `curl -N`, or another process. Otherwise it needs the API key like any other request. The URL expires after `ttl` seconds (default: the signed-URL lifetime in settings). A stream opened before then stays open. A reconnect after that is refused, and the client needs a new subscription. Subscriptions are held in memory, so a plugin reload ends them all.
         
-        Anyone holding a signed stream URL sees the path and metadata of every event its filter matches, and note content if the filter reads `file.content`, for as long as the stream stays open. The filter is part of the subscription, so the URL can't be used to widen it.
+        Anyone holding a signed stream URL sees the path and metadata of every event its filter matches, and note content if the filter reads `file.content`, for as long as the stream stays open. The filter is part of the subscription, so the URL can't be used to widen it. With security filtering on, no event is sent about a note the access rules deny: an event whose path, or a rename's old path, is denied is dropped before the filter runs, and `links` and `backlinks` in `file` list only allowed notes. Every subscription is written to the audit log.
         
         At most 16 streams may be open at once, and at most 256 subscriptions may exist. Beyond that, requests get `503`.
       parameters:
@@ -1976,7 +1985,7 @@ paths:
         
         **Sessionful revisions (`2024-10-07` through `2025-11-25`).** Clients that open with an `initialize` request are served the revision they negotiate, including sessions. The server returns a session ID in the `Mcp-Session-Id` response header; include it on every later request, use `GET /mcp/` with it to open the server-to-client notification stream, and `DELETE /mcp/` with it to end the session. A request naming a session that no longer exists is answered `404 Not Found`, which means the client should hand-shake again.
         
-        Sessions exist only on this path. They are what makes the `tools.listChanged` / `resources.listChanged` capabilities the handshake advertises true: when another plugin registers or removes an MCP tool, every live session is told over its notification stream. `2026-07-28` clients get the same news from a `subscriptions/listen` stream instead.
+        Sessions exist only on this path. They are what makes the `tools.listChanged` / `resources.listChanged` capabilities the handshake advertises true: when another plugin registers or removes an MCP tool (allowed only while `allowUnfilteredExtensions` is on), every live session is told over its notification stream. `2026-07-28` clients get the same news from a `subscriptions/listen` stream instead.
         
         Requests with an unrecognized `MCP-Protocol-Version` value are rejected with `400 Bad Request`.
         
@@ -2006,6 +2015,11 @@ paths:
         | `open_file` | Open a file in the Obsidian UI |
         
         `search_simple` returns at most the 20 highest-scoring files and the first 10 matches in each unless the call sets `maxResults` or `maxMatchesPerFile`. Obsidian's simple search matches each word of a query separately, so an unbounded search containing a common word can return megabytes, and an MCP result usually goes straight into the model's context. When anything was left out, a second text block beginning `[Search results limited:` says how much and how to see more. Its `contextLength` is at most 500 characters. `POST /search/simple/` takes the same two parameters but has no limit by default, and does not bound `contextLength`.
+        
+        
+        ### Security filtering
+        
+        With security filtering on, every tool goes through the same access rules as the REST API. A tool asked for a denied note fails with `Access denied`. `vault_list`, `search_query`, `search_simple` and `tag_list` leave denied notes out, and a note's links and backlinks list only allowed notes. With read-only mode on, every tool that writes, runs a command or opens a file fails with `Access denied`. Tools, resources and prompts that other plugins add are only accepted when `allowUnfilteredExtensions` is on.
         
         ### Binary files
         
@@ -2601,7 +2615,7 @@ paths:
               application/json:
                 schema:
                   "$ref": "#/components/schemas/Error"
-            description: "The path is inside Obsidian's configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin's `data.json` -- including this plugin's own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable 'Allow access to the configuration directory' in the plugin's Advanced settings to permit it."
+            description: "The path is inside Obsidian's configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin's `data.json` -- including this plugin's own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable 'Allow access to the configuration directory' in the plugin's Advanced settings to permit it. That case carries errorCode 40321. Security filtering also answers 403: errorCode 40300 when the access rules deny the path (whether or not a file exists there), and 40301 when read-only mode refuses a write."
           "404":
             content:
               application/json:
@@ -2703,7 +2717,7 @@ paths:
               application/json:
                 schema:
                   "$ref": "#/components/schemas/Error"
-            description: "The path is inside Obsidian's configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin's `data.json` -- including this plugin's own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable 'Allow access to the configuration directory' in the plugin's Advanced settings to permit it."
+            description: "The path is inside Obsidian's configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin's `data.json` -- including this plugin's own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable 'Allow access to the configuration directory' in the plugin's Advanced settings to permit it. That case carries errorCode 40321. Security filtering also answers 403: errorCode 40300 when the access rules deny the path (whether or not a file exists there), and 40301 when read-only mode refuses a write."
           "404":
             content:
               application/json:
@@ -2783,7 +2797,7 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-          description: "The path is inside Obsidian's configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin's `data.json` -- including this plugin's own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable 'Allow access to the configuration directory' in the plugin's Advanced settings to permit it."
+          description: "The path is inside Obsidian's configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin's `data.json` -- including this plugin's own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable 'Allow access to the configuration directory' in the plugin's Advanced settings to permit it. That case carries errorCode 40321. Security filtering also answers 403: errorCode 40300 when the access rules deny the path (whether or not a file exists there), and 40301 when read-only mode refuses a write."
         "404":
           content:
             application/json:
@@ -3030,7 +3044,7 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-          description: "The path is inside Obsidian's configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin's `data.json` -- including this plugin's own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable 'Allow access to the configuration directory' in the plugin's Advanced settings to permit it."
+          description: "The path is inside Obsidian's configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin's `data.json` -- including this plugin's own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable 'Allow access to the configuration directory' in the plugin's Advanced settings to permit it. That case carries errorCode 40321. Security filtering also answers 403: errorCode 40300 when the access rules deny the path (whether or not a file exists there), and 40301 when read-only mode refuses a write."
         "404":
           description: "File or target section does not exist"
       summary: |
@@ -3619,7 +3633,7 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-          description: "The path is inside Obsidian's configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin's `data.json` -- including this plugin's own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable 'Allow access to the configuration directory' in the plugin's Advanced settings to permit it."
+          description: "The path is inside Obsidian's configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin's `data.json` -- including this plugin's own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable 'Allow access to the configuration directory' in the plugin's Advanced settings to permit it. That case carries errorCode 40321. Security filtering also answers 403: errorCode 40300 when the access rules deny the path (whether or not a file exists there), and 40301 when read-only mode refuses a write."
         "404":
           content:
             application/json:
@@ -3836,7 +3850,7 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-          description: "The path is inside Obsidian's configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin's `data.json` -- including this plugin's own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable 'Allow access to the configuration directory' in the plugin's Advanced settings to permit it."
+          description: "The path is inside Obsidian's configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin's `data.json` -- including this plugin's own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable 'Allow access to the configuration directory' in the plugin's Advanced settings to permit it. That case carries errorCode 40321. Security filtering also answers 403: errorCode 40300 when the access rules deny the path (whether or not a file exists there), and 40301 when read-only mode refuses a write."
         "405":
           content:
             application/json:
@@ -4055,7 +4069,7 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
-          description: "The path is inside Obsidian's configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin's `data.json` -- including this plugin's own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable 'Allow access to the configuration directory' in the plugin's Advanced settings to permit it."
+          description: "The path is inside Obsidian's configuration directory (`app.vault.configDir`, normally `.obsidian`), which this API refuses to read or write. That directory holds plugin code and each plugin's `data.json` -- including this plugin's own, where the API key lives -- so writing there is effectively remote code execution and reading there leaks secrets (GHSA-66m9-r757-qvq7). The check is against where the path lands on disk, so a Windows 8.3 short name, a differently cased spelling, or a symlink into that directory is refused the same way. Enable 'Allow access to the configuration directory' in the plugin's Advanced settings to permit it. That case carries errorCode 40321. Security filtering also answers 403: errorCode 40300 when the access rules deny the path (whether or not a file exists there), and 40301 when read-only mode refuses a write."
         "405":
           content:
             application/json:
