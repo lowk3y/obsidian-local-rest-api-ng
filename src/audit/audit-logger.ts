@@ -108,7 +108,7 @@ export class AuditLogger {
   }
 
   /**
-   * Ensure the logs/ directory exists under the plugin directory.
+   * Create logs/ under the plugin directory if it is missing.
    */
   private ensureLogsDir(pluginDir: string): void {
     const logsDir = `${pluginDir}/logs`;
@@ -128,7 +128,7 @@ export class AuditLogger {
 
   /**
    * Append a line to a log file using Obsidian's vault adapter.
-   * Fire-and-forget — never blocks the request.
+   * Does not wait for the write, so a request is never held up by logging.
    */
   private appendToLog(logPath: string, line: string, kind: "access" | "error"): void {
     if (!this.adapter) return;
@@ -137,7 +137,7 @@ export class AuditLogger {
 
   /**
    * Write an access log line in Combined Log Format (nginx/apache style).
-   * Logs ALL requests — not just security-filtered ones.
+   * Every request is logged, allowed or not.
    *
    * Format:
    * remote_addr - - [time] "method path HTTP/ver" status bytes "referer" "user-agent"
@@ -234,26 +234,5 @@ export class AuditLogger {
       const exists = await this.adapter.exists(this.errorLogPath);
       if (exists) await this.adapter.write(this.errorLogPath, "");
     }
-  }
-
-  /**
-   * Get the path to the access log file.
-   */
-  getAccessLogPath(): string | null {
-    return this.accessLogPath;
-  }
-
-  /**
-   * Get the path to the error log file.
-   */
-  getErrorLogPath(): string | null {
-    return this.errorLogPath;
-  }
-
-  /**
-   * Clean up resources.
-   */
-  async destroy(): Promise<void> {
-    // No periodic timers to clean up anymore
   }
 }

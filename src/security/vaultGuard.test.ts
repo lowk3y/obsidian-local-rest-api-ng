@@ -340,7 +340,7 @@ describe("security layer over MCP", () => {
   });
 });
 
-describe("audit findings", () => {
+describe("filter rules, read-only mode and audit", () => {
   const auth = `Bearer ${API_KEY}`;
   let ctx: ReturnType<typeof setup>;
   let registerTool: jest.SpyInstance;
@@ -503,7 +503,7 @@ describe("audit findings", () => {
   });
 });
 
-describe("delta audit findings", () => {
+describe("overwrites and rules file edge cases", () => {
   const auth = `Bearer ${API_KEY}`;
   let ctx: ReturnType<typeof setup>;
 
@@ -563,7 +563,7 @@ describe("delta audit findings", () => {
 
   test("trailing method tokens: extra tokens after the methods make the line invalid", async () => {
     expect(parseRulesFile("allow folder Private/** GET GTE\n").invalid).toEqual([1]);
-    expect(parseRulesFile('allow folder "00 Work pad/**" GET\n').entries[0].rule.pattern).toBe("00 Work pad/**");
+    expect(parseRulesFile('allow folder "Inbox Folder/**" GET\n').entries[0].rule.pattern).toBe("Inbox Folder/**");
     ctx = setup(securitySettings(), "");
     const adapter = { exists: async () => true, read: async () => "allow folder Private/** GET GTE\n" };
     // @ts-ignore: a minimal stand-in for DataAdapter

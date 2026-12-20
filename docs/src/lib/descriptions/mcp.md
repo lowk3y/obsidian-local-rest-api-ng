@@ -22,7 +22,7 @@ Call `server/discover` to learn the supported revisions, capabilities, and serve
 
 **Sessionful revisions (`2024-10-07` through `2025-11-25`).** Clients that open with an `initialize` request are served the revision they negotiate, including sessions. The server returns a session ID in the `Mcp-Session-Id` response header; include it on every later request, use `GET /mcp/` with it to open the server-to-client notification stream, and `DELETE /mcp/` with it to end the session. A request naming a session that no longer exists is answered `404 Not Found`, which means the client should hand-shake again.
 
-Sessions exist only on this path. They are what makes the `tools.listChanged` / `resources.listChanged` capabilities the handshake advertises true: when another plugin registers or removes an MCP tool, every live session is told over its notification stream. `2026-07-28` clients get the same news from a `subscriptions/listen` stream instead.
+Sessions exist only on this path. They are what makes the `tools.listChanged` / `resources.listChanged` capabilities the handshake advertises true: when another plugin registers or removes an MCP tool (allowed only while `allowUnfilteredExtensions` is on), every live session is told over its notification stream. `2026-07-28` clients get the same news from a `subscriptions/listen` stream instead.
 
 Requests with an unrecognized `MCP-Protocol-Version` value are rejected with `400 Bad Request`.
 
@@ -52,6 +52,11 @@ Requests with an unrecognized `MCP-Protocol-Version` value are rejected with `40
 | `open_file` | Open a file in the Obsidian UI |
 
 `search_simple` returns at most the 20 highest-scoring files and the first 10 matches in each unless the call sets `maxResults` or `maxMatchesPerFile`. Obsidian's simple search matches each word of a query separately, so an unbounded search containing a common word can return megabytes, and an MCP result usually goes straight into the model's context. When anything was left out, a second text block beginning `[Search results limited:` says how much and how to see more. Its `contextLength` is at most 500 characters. `POST /search/simple/` takes the same two parameters but has no limit by default, and does not bound `contextLength`.
+
+
+### Security filtering
+
+With security filtering on, every tool goes through the same access rules as the REST API. A tool asked for a denied note fails with `Access denied`. `vault_list`, `search_query`, `search_simple` and `tag_list` leave denied notes out, and a note's links and backlinks list only allowed notes. With read-only mode on, every tool that writes, runs a command or opens a file fails with `Access denied`. Tools, resources and prompts that other plugins add are only accepted when `allowUnfilteredExtensions` is on.
 
 ### Binary files
 

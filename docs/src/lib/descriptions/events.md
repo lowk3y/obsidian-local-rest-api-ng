@@ -12,7 +12,7 @@ Streaming is two steps because a browser's `EventSource` can only make `GET` req
 | `metadataCache` | `changed`, `deleted`, `resolve`, `resolved` |
 | `workspace` | `file-open`, `active-leaf-change`, `layout-change` |
 
-Plugins extending this server can add their own events, with their plugin id as `{emitter}`. The payload of an extension's event is whatever that extension's serializer returns, plus `emitter` and `event`. Anything else gets a `404` whose `supportedEvents` field lists everything currently available. Some events are left out on purpose. `quick-preview` and `editor-change` fire on every keystroke and carry the note's text, `editor-paste` and `editor-drop` carry clipboard and drag data, and the menu and window events carry UI objects. `/events/` and `/events/{emitter}/` return `400`, because Obsidian has no way to listen for every event at once.
+Plugins extending this server can add their own events, with their plugin id as `{emitter}`, when extensions are allowed in the security filtering settings (`allowUnfilteredExtensions`, off by default). The payload of an extension's event is whatever that extension's serializer returns, plus `emitter` and `event`. Anything else gets a `404` whose `supportedEvents` field lists everything currently available. Some events are left out on purpose. `quick-preview` and `editor-change` fire on every keystroke and carry the note's text, `editor-paste` and `editor-drop` carry clipboard and drag data, and the menu and window events carry UI objects. `/events/` and `/events/{emitter}/` return `400`, because Obsidian has no way to listen for every event at once.
 
 To react to a note's frontmatter changing, use `metadataCache` `changed` rather than `vault` `modify`. `modify` fires before Obsidian has re-read the file's metadata, so its frontmatter can be stale.
 
@@ -40,6 +40,6 @@ The request body is an optional JsonLogic expression, evaluated against the `dat
 
 When signed URLs are enabled, `url` is signed and opens the stream without an `Authorization` header, so it can be handed to an `EventSource`, `curl -N`, or another process. Otherwise it needs the API key like any other request. The URL expires after `ttl` seconds (default: the signed-URL lifetime in settings). A stream opened before then stays open. A reconnect after that is refused, and the client needs a new subscription. Subscriptions are held in memory, so a plugin reload ends them all.
 
-Anyone holding a signed stream URL sees the path and metadata of every event its filter matches, and note content if the filter reads `file.content`, for as long as the stream stays open. The filter is part of the subscription, so the URL can't be used to widen it.
+Anyone holding a signed stream URL sees the path and metadata of every event its filter matches, and note content if the filter reads `file.content`, for as long as the stream stays open. The filter is part of the subscription, so the URL can't be used to widen it. With security filtering on, no event is sent about a note the access rules deny: an event whose path, or a rename's old path, is denied is dropped before the filter runs, and `links` and `backlinks` in `file` list only allowed notes. Every subscription is written to the audit log.
 
 At most 16 streams may be open at once, and at most 256 subscriptions may exist. Beyond that, requests get `503`.

@@ -4,10 +4,10 @@ import type { FilterRule } from "./types";
 describe("parseRulesFile", () => {
   describe("basic parsing", () => {
     it("parses a simple allow folder rule", () => {
-      const { grouped, entries } = parseRulesFile("allow folder PAI/**");
+      const { grouped, entries } = parseRulesFile("allow folder Notes/**");
       expect(grouped.folder).toHaveLength(1);
       expect(grouped.folder[0].mode).toBe("allow");
-      expect(grouped.folder[0].pattern).toBe("PAI/**");
+      expect(grouped.folder[0].pattern).toBe("Notes/**");
       expect(grouped.folder[0].enabled).toBe(true);
       expect(entries).toHaveLength(1);
       expect(entries[0].filterType).toBe("folder");
@@ -36,7 +36,7 @@ describe("parseRulesFile", () => {
   describe("multiple rules", () => {
     it("parses multiple rules into correct groups", () => {
       const content = [
-        "allow folder PAI/**",
+        "allow folder Notes/**",
         "deny folder Private/**",
         "allow name *.md",
         "deny tag #secret",
@@ -55,7 +55,7 @@ describe("parseRulesFile", () => {
     it("skips comment lines", () => {
       const content = [
         "# This is a comment",
-        "allow folder PAI/**",
+        "allow folder Notes/**",
         "# Another comment",
       ].join("\n");
 
@@ -66,7 +66,7 @@ describe("parseRulesFile", () => {
     it("skips empty lines", () => {
       const content = [
         "",
-        "allow folder PAI/**",
+        "allow folder Notes/**",
         "",
         "",
         "deny folder Private/**",
@@ -104,7 +104,7 @@ describe("parseRulesFile", () => {
       const content = [
         "# regular comment",
         "#!disabled allow folder Archive/**",
-        "allow folder PAI/**",
+        "allow folder Notes/**",
       ].join("\n");
 
       const { grouped, entries } = parseRulesFile(content);
@@ -116,15 +116,15 @@ describe("parseRulesFile", () => {
   describe("regex patterns", () => {
     it("detects regex patterns with ~ prefix", () => {
       const { grouped } = parseRulesFile(
-        "allow folder ~^(PAI|Projects)/",
+        "allow folder ~^(Notes|Projects)/",
       );
       expect(grouped.folder).toHaveLength(1);
       expect(grouped.folder[0].isRegex).toBe(true);
-      expect(grouped.folder[0].pattern).toBe("^(PAI|Projects)/");
+      expect(grouped.folder[0].pattern).toBe("^(Notes|Projects)/");
     });
 
     it("non-regex patterns have isRegex=false", () => {
-      const { grouped } = parseRulesFile("allow folder PAI/**");
+      const { grouped } = parseRulesFile("allow folder Notes/**");
       expect(grouped.folder[0].isRegex).toBe(false);
     });
 
@@ -172,7 +172,7 @@ describe("parseRulesFile", () => {
     });
 
     it("omits methods when not specified", () => {
-      const { grouped } = parseRulesFile("allow folder PAI/**");
+      const { grouped } = parseRulesFile("allow folder Notes/**");
       expect(grouped.folder[0].methods).toBeUndefined();
     });
 
@@ -190,7 +190,7 @@ describe("parseRulesFile", () => {
       const content = [
         "# comment",          // line 0
         "",                   // line 1
-        "allow folder PAI/**", // line 2
+        "allow folder Notes/**", // line 2
         "# another comment",  // line 3
         "deny folder Private/**", // line 4
       ].join("\n");
@@ -204,10 +204,10 @@ describe("parseRulesFile", () => {
 
   describe("quoted patterns (spaces in names)", () => {
     it("parses a quoted folder pattern with spaces", () => {
-      const { grouped } = parseRulesFile('allow folder "00 Workpad/**"');
+      const { grouped } = parseRulesFile('allow folder "Inbox Folder/**"');
       expect(grouped.folder).toHaveLength(1);
       expect(grouped.folder[0].mode).toBe("allow");
-      expect(grouped.folder[0].pattern).toBe("00 Workpad/**");
+      expect(grouped.folder[0].pattern).toBe("Inbox Folder/**");
       expect(grouped.folder[0].isRegex).toBe(false);
     });
 
@@ -222,17 +222,17 @@ describe("parseRulesFile", () => {
 
     it("parses a disabled quoted pattern", () => {
       const { entries, grouped } = parseRulesFile(
-        '#!disabled deny folder "00 Workpad/**"',
+        '#!disabled deny folder "Inbox Folder/**"',
       );
       expect(entries).toHaveLength(1);
       expect(entries[0].rule.enabled).toBe(false);
-      expect(entries[0].rule.pattern).toBe("00 Workpad/**");
+      expect(entries[0].rule.pattern).toBe("Inbox Folder/**");
       expect(grouped.folder).toHaveLength(0);
     });
 
     it("rejects unterminated quoted pattern", () => {
       const spy = jest.spyOn(console, "warn").mockImplementation();
-      const { grouped } = parseRulesFile('allow folder "00 Workpad/**');
+      const { grouped } = parseRulesFile('allow folder "Inbox Folder/**');
       expect(grouped.folder).toHaveLength(0);
       spy.mockRestore();
     });
@@ -256,14 +256,14 @@ describe("parseRulesFile", () => {
 
     it("skips lines with invalid mode", () => {
       const spy = jest.spyOn(console, "warn").mockImplementation();
-      const { grouped } = parseRulesFile("permit folder PAI/**");
+      const { grouped } = parseRulesFile("permit folder Notes/**");
       expect(grouped.folder).toHaveLength(0);
       spy.mockRestore();
     });
 
     it("skips lines with invalid filter type", () => {
       const spy = jest.spyOn(console, "warn").mockImplementation();
-      const { grouped } = parseRulesFile("allow path PAI/**");
+      const { grouped } = parseRulesFile("allow path Notes/**");
       expect(grouped.folder).toHaveLength(0);
       spy.mockRestore();
     });
@@ -275,12 +275,12 @@ describe("serializeRule", () => {
     const rule: FilterRule = {
       id: "r1",
       mode: "allow",
-      pattern: "PAI/**",
+      pattern: "Notes/**",
       isRegex: false,
       enabled: true,
       description: "",
     };
-    expect(serializeRule("folder", rule)).toBe("allow  folder  PAI/**");
+    expect(serializeRule("folder", rule)).toBe("allow  folder  Notes/**");
   });
 
   it("serializes a disabled rule with #!disabled prefix", () => {
@@ -301,13 +301,13 @@ describe("serializeRule", () => {
     const rule: FilterRule = {
       id: "r1",
       mode: "allow",
-      pattern: "^(PAI|Projects)/",
+      pattern: "^(Notes|Projects)/",
       isRegex: true,
       enabled: true,
       description: "",
     };
     expect(serializeRule("folder", rule)).toBe(
-      "allow  folder  ~^(PAI|Projects)/",
+      "allow  folder  ~^(Notes|Projects)/",
     );
   });
 
@@ -346,13 +346,13 @@ describe("serializeRule", () => {
     const rule: FilterRule = {
       id: "r1",
       mode: "allow",
-      pattern: "00 Workpad/**",
+      pattern: "Inbox Folder/**",
       isRegex: false,
       enabled: true,
       description: "",
     };
     expect(serializeRule("folder", rule)).toBe(
-      'allow  folder  "00 Workpad/**"',
+      'allow  folder  "Inbox Folder/**"',
     );
   });
 
@@ -360,7 +360,7 @@ describe("serializeRule", () => {
     const rule: FilterRule = {
       id: "r1",
       mode: "allow",
-      pattern: "00 Workpad/**",
+      pattern: "Inbox Folder/**",
       isRegex: false,
       enabled: true,
       description: "",
@@ -368,7 +368,7 @@ describe("serializeRule", () => {
     const serialized = serializeRule("folder", rule);
     const { grouped } = parseRulesFile(serialized);
     expect(grouped.folder).toHaveLength(1);
-    expect(grouped.folder[0].pattern).toBe("00 Workpad/**");
+    expect(grouped.folder[0].pattern).toBe("Inbox Folder/**");
     expect(grouped.folder[0].mode).toBe("allow");
   });
 

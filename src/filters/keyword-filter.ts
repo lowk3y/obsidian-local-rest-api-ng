@@ -3,7 +3,7 @@ import type { FilterRule, FilterDecision } from "./types";
 /**
  * Scan file content for keywords/patterns using vault.cachedRead().
  * Returns a FilterDecision if a rule matches, null otherwise.
- * Fail-closed: file read errors result in DENY.
+ * A file that cannot be read is denied.
  */
 export async function checkKeywordFilter(
   filePath: string,

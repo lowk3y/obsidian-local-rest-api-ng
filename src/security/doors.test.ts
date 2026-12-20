@@ -243,7 +243,7 @@ function expectNoCanary(label: string, text: string): void {
   }
 }
 
-describe("slice 2 doors", () => {
+describe("events, signed URLs, extensions and metadata", () => {
   let w: World;
   afterEach(async () => {
     await close(w);

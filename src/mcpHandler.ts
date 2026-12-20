@@ -1267,7 +1267,7 @@ export class McpHandler {
   private registerTools(): void {
     this.tool(
       "vault_list",
-      dedent`List files and subdirectories inside a vault directory. Returns an array of names; directory entries end with '/'. Omit path or pass an empty string to list the vault root.`,
+      dedent`List files and subdirectories inside a vault directory. Returns an array of names; directory entries end with '/'. Omit path or pass an empty string to list the vault root. Notes the access rules deny are left out, and so are folders holding only denied notes.`,
       { path: z.string().optional().describe("Directory path relative to vault root (default: root)") },
       READ_ONLY_ANNOTATIONS,
       async ({ path }: { path?: string }) => {
@@ -1281,7 +1281,7 @@ export class McpHandler {
     this.tool(
       "vault_read",
       dedent`
-        Read a vault file's content and metadata. Returns a JSON object with: content (full markdown text), path, tags (array of tag strings), frontmatter (parsed YAML front-matter as an object), stat ({ctime, mtime, size}), links (array of vault-relative paths this file links to), backlinks (array of vault-relative paths of files that link here), unresolvedLinks (array of link text in this file that does not resolve to an existing vault file), and version (the file's version token -- pass it back as ifMatch to vault_write, vault_append, vault_patch, vault_delete, vault_move or vault_copy so that write fails, rather than overwriting someone else's change, if the file has changed in between). Throws if the file does not exist. The three link fields reflect Obsidian's metadata cache as it stands and may be incomplete while Obsidian is still indexing the vault after startup; the server-status resource (obsidian://local-rest-api/status) reports, under state.metadataCache, when the plugin last heard the cache resolve and when it last heard any indexing activity.
+        Read a vault file's content and metadata. Returns a JSON object with: content (full markdown text), path, tags (array of tag strings), frontmatter (parsed YAML front-matter as an object), stat ({ctime, mtime, size}), links (array of vault-relative paths this file links to), backlinks (array of vault-relative paths of files that link here), unresolvedLinks (array of link text in this file that does not resolve to an existing vault file), and version (the file's version token -- pass it back as ifMatch to vault_write, vault_append, vault_patch, vault_delete, vault_move or vault_copy so that write fails, rather than overwriting someone else's change, if the file has changed in between). Throws if the file does not exist, and fails with "Access denied" if the access rules deny it. links and backlinks list only notes the rules allow. The three link fields reflect Obsidian's metadata cache as it stands and may be incomplete while Obsidian is still indexing the vault after startup; the server-status resource (obsidian://local-rest-api/status) reports, under state.metadataCache, when the plugin last heard the cache resolve and when it last heard any indexing activity.
 
         When targetType and target are both provided, returns only the matched section as a plain string (markdown) or JSON value (frontmatter) instead of the full object. To save context, call vault_get_document_map first to identify headings, block IDs, or frontmatter keys, and prefer targeted reads over full reads for anything but short files.
 
@@ -1746,7 +1746,7 @@ export class McpHandler {
 
     this.tool(
       "active_file_get_path",
-      dedent`Return the vault-relative path of the file currently open in Obsidian. Use this path with vault_read, vault_write, vault_append, vault_patch, vault_get_document_map, or vault_delete to operate on the active file. Throws if no file is active.`,
+      dedent`Return the vault-relative path of the file currently open in Obsidian. Use this path with vault_read, vault_write, vault_append, vault_patch, vault_get_document_map, or vault_delete to operate on the active file. Throws if no file is active, and fails with "Access denied" if the access rules deny the active file.`,
       {},
       READ_ONLY_ANNOTATIONS,
       async () => {
@@ -1759,7 +1759,7 @@ export class McpHandler {
     this.tool(
       "search_query",
       dedent`
-        Search vault files using a JsonLogic query evaluated against each note's metadata.
+        Search vault files using a JsonLogic query evaluated against each note's metadata. Notes the access rules deny are never searched or returned.
 
         The query is a JSON object evaluated against a NoteJson object for each file; files where the result is truthy are returned. Falsy results are false, null, undefined, 0, NaN, "", [], and {}. So a query that selects a value rather than testing a condition, like {"var": "frontmatter.aliases"}, leaves out notes where that field is empty ([], "", false, 0) exactly as it leaves out notes without the field: absence from the results does not mean the field is absent. To test for presence use {"!": {"missing": ["frontmatter.aliases"]}}; note that missing also counts a field whose value is "" or null as missing.
 
@@ -1814,7 +1814,7 @@ export class McpHandler {
 
     this.tool(
       "search_simple",
-      dedent`Search vault files using Obsidian's built-in simple search. Returns an array of {filename, score, matches, totalMatches} objects sorted by relevance score. Each match includes the matched text and surrounding context characters (controlled by contextLength). Obsidian matches each word of the query separately, so common words match nearly everywhere; prefer distinctive terms. Results are limited to the ${SEARCH_SIMPLE_DEFAULT_MAX_RESULTS} highest-scoring files and the first ${SEARCH_SIMPLE_DEFAULT_MAX_MATCHES_PER_FILE} matches in each unless maxResults or maxMatchesPerFile say otherwise; each file's totalMatches gives how many matches it had in all, and a second text block says how much was left out whenever anything was.`,
+      dedent`Search vault files using Obsidian's built-in simple search. Returns an array of {filename, score, matches, totalMatches} objects sorted by relevance score. Each match includes the matched text and surrounding context characters (controlled by contextLength). Obsidian matches each word of the query separately, so common words match nearly everywhere; prefer distinctive terms. Results are limited to the ${SEARCH_SIMPLE_DEFAULT_MAX_RESULTS} highest-scoring files and the first ${SEARCH_SIMPLE_DEFAULT_MAX_MATCHES_PER_FILE} matches in each unless maxResults or maxMatchesPerFile say otherwise; each file's totalMatches gives how many matches it had in all, and a second text block says how much was left out whenever anything was. Notes the access rules deny are never searched or returned.`,
       {
         query: z.string().describe("Search query string"),
         contextLength: z
@@ -1885,7 +1885,7 @@ export class McpHandler {
 
     this.tool(
       "tag_list",
-      dedent`Return all tags used across the vault, each with a usage count. Tag names do not include the leading '#'. This tool is read-only. To add a tag to a specific file, use vault_patch with targetType 'frontmatter', target 'tags', operation 'append', and value ["tag-name"] (set createTargetIfMissing to true if the file may have no tags yet). To remove a tag, read the current tags list with vault_read, filter client-side, then replace the whole field with vault_patch using operation 'replace' and value set to the filtered list. For full examples, read the OpenAPI spec resource at obsidian://local-rest-api/openapi.yaml.`,
+      dedent`Return all tags used across the vault, each with a usage count. Notes the access rules deny are not counted. Tag names do not include the leading '#'. This tool is read-only. To add a tag to a specific file, use vault_patch with targetType 'frontmatter', target 'tags', operation 'append', and value ["tag-name"] (set createTargetIfMissing to true if the file may have no tags yet). To remove a tag, read the current tags list with vault_read, filter client-side, then replace the whole field with vault_patch using operation 'replace' and value set to the filtered list. For full examples, read the OpenAPI spec resource at obsidian://local-rest-api/openapi.yaml.`,
       {},
       READ_ONLY_ANNOTATIONS,
       async () => {
@@ -1905,7 +1905,7 @@ export class McpHandler {
 
     this.tool(
       "command_execute",
-      dedent`Execute an Obsidian command by its ID. Use command_list to discover available command IDs. Throws if the command ID does not exist.`,
+      dedent`Execute an Obsidian command by its ID. Use command_list to discover available command IDs. Throws if the command ID does not exist. Fails with "Access denied" while read-only mode is on.`,
       { commandId: z.string().describe("The command ID to execute (e.g. 'editor:toggle-bold')") },
       // Command effects are arbitrary and unpredictable (any registered Obsidian command), so
       // this is annotated conservatively as destructive and non-idempotent rather than assumed safe.
@@ -1918,7 +1918,7 @@ export class McpHandler {
 
     this.tool(
       "open_file",
-      dedent`Open a file in the Obsidian UI. If the file does not exist, Obsidian will create a new document at that path. Set newLeaf to true to open in a new pane rather than the current one.`,
+      dedent`Open a file in the Obsidian UI. If the file does not exist, Obsidian will create a new document at that path. Set newLeaf to true to open in a new pane rather than the current one. Fails with "Access denied" while read-only mode is on.`,
       {
         path: z.string().describe(VAULT_PATH_DESCRIPTION),
         newLeaf: z.boolean().optional().describe("Open in a new leaf/pane (default: false)"),

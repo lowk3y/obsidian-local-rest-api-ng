@@ -1,4 +1,12 @@
-# Local REST API with MCP
+# Local REST API NG
+
+This is a fork of [coddingtonbear's Obsidian Local REST API](https://github.com/coddingtonbear/obsidian-local-rest-api) with a security layer added. You choose which notes the API may reach. Notes outside your rules are refused or left out everywhere: the REST API, the MCP server and the event streams.
+
+Pick it if you want to give an AI agent or a script access to your vault while keeping private notes private. A plain text rules file and two tags decide what is reachable. A read-only switch refuses every write, and an audit log records requests and refusals. See [Security filtering](#security-filtering).
+
+The plugin id is `local-rest-api-ng`, so it installs beside the original. Both default to ports 27124 and 27123; change the ports in one of them before running both.
+
+Apart from the [Security filtering](#security-filtering) section, the rest of this Readme is the original plugin's documentation, and the links below point at the original project.
 
 Give your scripts, browser extensions, and AI agents a direct line into your Obsidian vault via a secure, authenticated REST API.
 
@@ -15,6 +23,14 @@ Give your scripts, browser extensions, and AI agents a direct line into your Obs
     + [Claude Desktop](#claude-desktop)
     + [Cursor](#cursor)
     + [Other clients](#other-clients)
+- [Security filtering](#security-filtering)
+  * [The rules file](#the-rules-file)
+  * [Tags](#tags)
+  * [Default policy](#default-policy)
+  * [Read-only mode](#read-only-mode)
+  * [Audit log](#audit-log)
+  * [Extensions are off by default](#extensions-are-off-by-default)
+  * [How the fork behaves differently](#how-the-fork-behaves-differently)
 - [API overview](#api-overview)
   * [The configuration directory is off-limits](#the-configuration-directory-is-off-limits)
   * [Failed authentication is throttled](#failed-authentication-is-throttled)
@@ -171,6 +187,74 @@ Cursor supports the Streamable HTTP MCP transport. Add the following to `~/.curs
 #### Other clients
 
 Any MCP client that supports the Streamable HTTP transport can connect to `https://127.0.0.1:27124/mcp/` with an `Authorization: Bearer <your-api-key>` header. Consult your client's documentation for the exact configuration format.
+
+## Security filtering
+
+Filtering is on from the first run, and the default policy is deny, so the API reaches no note until you allow some. The settings live under **Settings → Local REST API → Security filtering**. There you can view and edit the rules, test a path against them, and read or clear the logs.
+
+### The rules file
+
+Rules are kept in `access-rules.conf` in the plugin's folder (`.obsidian/plugins/local-rest-api-ng/`). The plugin writes a commented template there on first run. After editing the file by hand, press **Reload** on the settings page. The file sits inside the configuration directory, so the API itself cannot read or change it.
+
+Each line is `MODE TYPE PATTERN [METHODS]`:
+
+```
+# Comments go on their own line. A rule line takes no trailing comment.
+deny   folder   Projects/Private/**
+allow  folder   Projects/**
+# Quote a pattern that contains spaces
+allow  folder   "Inbox Folder/**"
+# Read only
+allow  folder   Reference/**  GET
+deny   name     *.secret.md
+# Only when both tags are present
+deny   tag      #draft+#internal
+# ~ marks a regex, /i ignores case
+deny   keyword  ~api[_-]?key/i
+# Kept in the file, but not used
+#!disabled allow folder Archive/**
+```
+
+- `MODE` is `allow` or `deny`.
+- `TYPE` is `folder` (a glob against the whole path), `name` (a glob against the file name), `tag`, or `keyword` (text or regex in the note's content).
+- `METHODS` limits a rule to some of `GET,PUT,POST,PATCH,DELETE`. Reads are `GET`. A rule without methods applies to all of them.
+
+Rules are checked by type: folder rules first, then name, tag and keyword rules. Within a type the first match wins. If nothing matches, the default policy decides.
+
+The file has to be valid as a whole. If it cannot be read, or any line is not a valid rule (an unknown mode, type or method, an empty methods field, or extra words after the methods), every request is denied until the file is fixed and reloaded. The error log says which lines are wrong.
+
+### Tags
+
+A note tagged `#ai-deny` is always denied, and one tagged `#ai-allow` is always allowed, whatever the rules say. The deny tag wins when a note has both. Both tags can be renamed in settings, and they count in frontmatter `tags` (a list or a single string) as well as inline. A note whose tags Obsidian has not indexed yet is denied.
+
+### Default policy
+
+The policy applies when no rule or tag decides. Deny is the default and is recommended. With deny, a path the rules do not allow answers the same `403` whether or not a note exists there.
+
+### Read-only mode
+
+Read-only mode refuses every write over REST and MCP: creating, changing, moving, copying and deleting files, running commands, opening files, and minting upload links. It works whether filtering is on or off. A refused write answers `403` with error code `40301`.
+
+### Audit log
+
+The plugin writes two logs to `logs/` in its folder:
+
+- `access.log` records every request in Combined Log Format. Signed URL parameters are redacted.
+- `error.log` records every denial with the door (`rest` or `mcp`), the operation, the method and the path. It also records each note dropped from a listing, search or tag list, every event subscription, and rules file errors.
+
+### Extensions are off by default
+
+Other plugins can extend this one with routes, MCP tools, resources and prompts, events, sub-resources under a note, and state. Their code runs inside Obsidian with full access to the vault, so the access rules cannot apply to what they serve. While **Allow unfiltered extensions** (`allowUnfilteredExtensions`) is off, any attempt to register one is refused. Turn it on only for extensions you trust. The change applies when those plugins next load.
+
+### How the fork behaves differently
+
+- A denied note answers `403` with error code `40300`. MCP tools fail with `Access denied`.
+- Denied notes never appear in directory listings, search results, the tag list, the links and backlinks of other notes, or event payloads. A folder that holds only denied notes is hidden too.
+- The `/active/` routes and `active_file_get_path` refuse when the open note is denied.
+- `MOVE` and `COPY` are judged at both ends: reading (and for a move, deleting) the source, and writing the destination. Overwriting an existing destination also needs `DELETE` there.
+- Signed download and upload links can only be minted for paths the rules allow, and are checked again when used.
+- Event streams send nothing about a denied note, including either side of a rename.
+- The plugin id is `local-rest-api-ng`. Extension authors who look the plugin up through `getAPI` find it under that id.
 
 ## API overview
 
@@ -371,7 +455,7 @@ The events are Obsidian's own, and only these can be streamed:
 
 Each event is serialized by code written for it. That code decides exactly what is sent: the path, the file's NoteJson (the same shape `/search/` evaluates), and a few event-specific fields such as `oldPath` on a rename. Note content is sent only when the filter reads `file.content`. Events whose payloads are keystrokes, clipboard data, or UI objects (`editor-change`, `quick-preview`, `editor-paste`, the menu events, …) can't be streamed. To react to frontmatter changes, use `metadataCache` `changed`: `vault` `modify` fires before Obsidian has re-read the file's metadata.
 
-Each message's `id` is `<epoch>-<counter>`. A new epoch, or a gap in the counter, means events were missed. Nothing is replayed. A stream URL expires after the signed-URL lifetime (or `?ttl=<seconds>`), but a stream opened before then stays open. At most 16 streams can be open at once. Anyone holding a signed stream URL sees the paths and metadata of every event its filter matches, so treat it like the notes themselves. See the [API docs](https://coddingtonbear.github.io/obsidian-local-rest-api/) for the full message format.
+Each message's `id` is `<epoch>-<counter>`. A new epoch, or a gap in the counter, means events were missed. Nothing is replayed. A stream URL expires after the signed-URL lifetime (or `?ttl=<seconds>`), but a stream opened before then stays open. At most 16 streams can be open at once. Anyone holding a signed stream URL sees the paths and metadata of every event its filter matches (in this fork, only events about notes the access rules allow), so treat it like the notes themselves. See the [API docs](https://coddingtonbear.github.io/obsidian-local-rest-api/) for the full message format.
 
 ## Server state
 
@@ -502,6 +586,8 @@ Two practical notes: whether a chat client renders a linked image inline is up t
 ## API Extensions
 
 Other plugins can register their own authenticated routes, public routes, MCP tools, [streamable events](#extension-events), and [state](#extension-state) against this plugin's server. See [Adding your own API Routes via an Extension](https://github.com/coddingtonbear/obsidian-local-rest-api/wiki/Adding-your-own-API-Routes-via-an-Extension) for a walkthrough.
+
+In this fork, every registration below is refused until **Allow unfiltered extensions** is turned on. See [Extensions are off by default](#extensions-are-off-by-default).
 
 Public routes (`addPublicRoute`) are answered before the API key is checked, so they can't sit under a prefix the plugin serves its own routes from: `/vault/`, `/active/`, `/search/`, `/commands/`, `/events/`, `/mcp/`, `/open/`, and `/tags/`, in any letter case, along with `/`, the OpenAPI documents, and the certificate. A path whose first segment is a pattern (`/:name/`, `/*`) is refused for the same reason. `addPublicRoute` throws when you register one of these, so start public routes with a literal segment of your own, such as your plugin's id. Authenticated routes (`addRoute`) and vault sub-resources are unaffected.
 

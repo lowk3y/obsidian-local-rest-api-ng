@@ -3,8 +3,8 @@ import type { FilterRule, FilterDecision } from "./types";
 
 /**
  * Check a vault-relative file path against folder filter rules.
- * Matches the FULL file path against the pattern (not just the folder portion).
- * This means "PAI/**" matches both "PAI/file.md" and "PAI/sub/file.md".
+ * The pattern is matched against the whole path, not only its folder.
+ * This means "Notes/**" matches both "Notes/file.md" and "Notes/sub/file.md".
  * Returns a FilterDecision if a rule matches, null otherwise.
  */
 export function checkFolderFilter(
@@ -23,7 +23,7 @@ export function checkFolderFilter(
         continue;
       }
     } else {
-      // Match the full path so "PAI/**" matches "PAI/file.md"
+      // Match the full path, so "Notes/**" matches "Notes/file.md".
       matched = minimatch(filePath, rule.pattern, { dot: true });
     }
 

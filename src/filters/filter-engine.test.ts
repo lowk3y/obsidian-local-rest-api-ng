@@ -53,7 +53,7 @@ describe("FilterEngine.evaluateFile", () => {
           {
             id: "r1",
             mode: "allow",
-            pattern: "PAI/**",
+            pattern: "Notes/**",
             isRegex: false,
             enabled: true,
             description: "test",
@@ -61,7 +61,7 @@ describe("FilterEngine.evaluateFile", () => {
         ],
       });
       const result = await engine.evaluateFile(
-        "PAI/file.md",
+        "Notes/file.md",
         defaultSettings,
       );
       expect(result.allowed).toBe(true);
@@ -130,7 +130,7 @@ describe("FilterEngine.evaluateFile", () => {
     });
   });
 
-  describe("evaluation order — folder before name", () => {
+  describe("evaluation order: folder before name", () => {
     it("folder rule takes precedence over name rule", async () => {
       const engine = makeEngine({
         folder: [
@@ -170,7 +170,7 @@ describe("FilterEngine.evaluateFile", () => {
           {
             id: "r1",
             mode: "allow",
-            pattern: "PAI/**",
+            pattern: "Notes/**",
             isRegex: false,
             enabled: true,
             description: "test",
@@ -180,7 +180,7 @@ describe("FilterEngine.evaluateFile", () => {
       });
       // PUT method doesn't match the GET-only rule
       const result = await engine.evaluateFile(
-        "PAI/file.md",
+        "Notes/file.md",
         defaultSettings,
         "PUT",
       );
@@ -194,7 +194,7 @@ describe("FilterEngine.evaluateFile", () => {
           {
             id: "r1",
             mode: "allow",
-            pattern: "PAI/**",
+            pattern: "Notes/**",
             isRegex: false,
             enabled: true,
             description: "test",
@@ -203,7 +203,7 @@ describe("FilterEngine.evaluateFile", () => {
         ],
       });
       const result = await engine.evaluateFile(
-        "PAI/file.md",
+        "Notes/file.md",
         defaultSettings,
         "GET",
       );
@@ -216,7 +216,7 @@ describe("FilterEngine.evaluateFile", () => {
           {
             id: "r1",
             mode: "allow",
-            pattern: "PAI/**",
+            pattern: "Notes/**",
             isRegex: false,
             enabled: true,
             description: "test",
@@ -224,7 +224,7 @@ describe("FilterEngine.evaluateFile", () => {
         ],
       });
       const result = await engine.evaluateFile(
-        "PAI/file.md",
+        "Notes/file.md",
         defaultSettings,
         "DELETE",
       );
@@ -232,7 +232,7 @@ describe("FilterEngine.evaluateFile", () => {
     });
   });
 
-  describe("global tag priority — overrides folder and name rules", () => {
+  describe("global tag priority over folder and name rules", () => {
     it("ai-allow overrides folder deny", async () => {
       const app = new App();
       const cache = app.metadataCache._getFileCache!;
@@ -521,7 +521,7 @@ describe("FilterEngine.evaluateFile", () => {
           {
             id: "r1",
             mode: "allow",
-            pattern: "PAI/**",
+            pattern: "Notes/**",
             isRegex: false,
             enabled: true,
             description: "test",
@@ -529,12 +529,12 @@ describe("FilterEngine.evaluateFile", () => {
         ],
       });
       const paths = [
-        "PAI/file1.md",
+        "Notes/file1.md",
         "Other/file2.md",
-        "PAI/sub/file3.md",
+        "Notes/sub/file3.md",
       ];
       const filtered = await engine.filterPaths(paths, defaultSettings);
-      expect(filtered).toEqual(["PAI/file1.md", "PAI/sub/file3.md"]);
+      expect(filtered).toEqual(["Notes/file1.md", "Notes/sub/file3.md"]);
     });
   });
 
@@ -545,7 +545,7 @@ describe("FilterEngine.evaluateFile", () => {
           {
             id: "r1",
             mode: "allow",
-            pattern: "PAI/**",
+            pattern: "Notes/**",
             isRegex: false,
             enabled: true,
             description: "test",
@@ -553,9 +553,9 @@ describe("FilterEngine.evaluateFile", () => {
         ],
       });
       const results = [
-        { filename: "PAI/note.md", score: 1 },
+        { filename: "Notes/note.md", score: 1 },
         { filename: "Private/secret.md", score: 2 },
-        { filename: "PAI/other.md", score: 3 },
+        { filename: "Notes/other.md", score: 3 },
       ];
       const filtered = await engine.filterSearchResults(
         results,
@@ -563,8 +563,8 @@ describe("FilterEngine.evaluateFile", () => {
       );
       expect(filtered).toHaveLength(2);
       expect(filtered.map((r: any) => r.filename)).toEqual([
-        "PAI/note.md",
-        "PAI/other.md",
+        "Notes/note.md",
+        "Notes/other.md",
       ]);
     });
   });

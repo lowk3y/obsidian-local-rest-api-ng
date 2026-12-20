@@ -16,16 +16,16 @@ function makeRule(
 
 describe("checkFolderFilter", () => {
   describe("glob matching", () => {
-    const rules = [makeRule({ pattern: "PAI/**", mode: "allow" })];
+    const rules = [makeRule({ pattern: "Notes/**", mode: "allow" })];
 
     it("matches files directly in folder", () => {
-      const result = checkFolderFilter("PAI/file.md", rules);
+      const result = checkFolderFilter("Notes/file.md", rules);
       expect(result).not.toBeNull();
       expect(result!.allowed).toBe(true);
     });
 
     it("matches files in nested subfolders", () => {
-      const result = checkFolderFilter("PAI/sub/deep/file.md", rules);
+      const result = checkFolderFilter("Notes/sub/deep/file.md", rules);
       expect(result).not.toBeNull();
       expect(result!.allowed).toBe(true);
     });
@@ -36,18 +36,18 @@ describe("checkFolderFilter", () => {
     });
 
     it("does not match files with similar prefix", () => {
-      const result = checkFolderFilter("PAINFUL/file.md", rules);
+      const result = checkFolderFilter("NotesArchive/file.md", rules);
       expect(result).toBeNull();
     });
 
     it("matches directory entries (trailing slash)", () => {
-      const result = checkFolderFilter("PAI/subfolder/", rules);
+      const result = checkFolderFilter("Notes/subfolder/", rules);
       expect(result).not.toBeNull();
       expect(result!.allowed).toBe(true);
     });
   });
 
-  describe("multiple rules — first match wins", () => {
+  describe("multiple rules: first match wins", () => {
     const rules = [
       makeRule({ id: "r1", pattern: "Private/**", mode: "deny" }),
       makeRule({ id: "r2", pattern: "**", mode: "allow" }),
@@ -68,11 +68,11 @@ describe("checkFolderFilter", () => {
 
   describe("regex patterns", () => {
     const rules = [
-      makeRule({ pattern: "^(PAI|Projects)/", isRegex: true, mode: "allow" }),
+      makeRule({ pattern: "^(Notes|Projects)/", isRegex: true, mode: "allow" }),
     ];
 
-    it("matches PAI folder via regex", () => {
-      const result = checkFolderFilter("PAI/file.md", rules);
+    it("matches Notes folder via regex", () => {
+      const result = checkFolderFilter("Notes/file.md", rules);
       expect(result).not.toBeNull();
       expect(result!.allowed).toBe(true);
     });
@@ -91,12 +91,12 @@ describe("checkFolderFilter", () => {
 
   describe("disabled rules", () => {
     const rules = [
-      makeRule({ pattern: "PAI/**", mode: "allow", enabled: false }),
+      makeRule({ pattern: "Notes/**", mode: "allow", enabled: false }),
       makeRule({ pattern: "**", mode: "deny" }),
     ];
 
     it("skips disabled rules", () => {
-      const result = checkFolderFilter("PAI/file.md", rules);
+      const result = checkFolderFilter("Notes/file.md", rules);
       expect(result).not.toBeNull();
       expect(result!.allowed).toBe(false); // Hits the catch-all deny
     });

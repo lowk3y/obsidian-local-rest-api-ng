@@ -75,9 +75,8 @@ export class FilterEngine {
       return { allowed: false, reason: `access-rules.conf unusable: ${this.rulesError}` };
     }
 
-    // 0. Global tags — highest priority, checked BEFORE all other rules.
-    //    #ai-deny always denies (even if folder/name would allow).
-    //    #ai-allow always allows (even if folder/name would deny).
+    // Global tags come first: the deny tag beats every rule, the allow tag
+    // beats every rule but the deny tag.
     const globalTagResult = checkGlobalTags(
       filePath,
       this.app.metadataCache,

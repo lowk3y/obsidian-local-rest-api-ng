@@ -6,29 +6,29 @@ import type { FilterRule, FilterMode, HttpMethod } from "./types";
  *
  * File format (one rule per line):
  *   # Comments start with #
- *   #!disabled MODE FILTER_TYPE PATTERN [METHODS]   ← disabled rule
+ *   #!disabled MODE FILTER_TYPE PATTERN [METHODS]   (disabled rule)
  *   MODE FILTER_TYPE PATTERN [METHODS]
  *
  * MODE:        allow | deny
  * FILTER_TYPE: folder | name | tag | keyword
  * PATTERN:     glob pattern, or ~regex for regex patterns
- *              Use double quotes for patterns with spaces: "00 Workpad/**"
+ *              Use double quotes for patterns with spaces: "Inbox Folder/**"
  *              Regex patterns support /i flag for case-insensitive: ~pattern/i
  *              Tag patterns support + for AND logic: #draft+#internal
  * METHODS:     optional comma-separated HTTP methods (GET,PUT,POST,PATCH,DELETE)
  *
+ * A rule line takes no trailing comment.
+ *
  * Examples:
- *   allow folder PAI/**
- *   allow folder Projects/**
+ *   allow folder Notes/**
  *   deny  folder Private/**
- *   allow folder "00 Workpad/**"          # quoted pattern (spaces in name)
+ *   allow folder "Inbox Folder/**"
  *   allow name   *.md
- *   deny  tag    #secret
- *   deny  tag    #draft+#internal         # deny only if ALL tags present
+ *   deny  tag    #draft+#internal
  *   deny  keyword password  GET,POST
- *   deny  keyword ~password/i             # case-insensitive regex
- *   allow folder ~^(PAI|Projects)/        # regex with ~ prefix
- *   #!disabled deny folder Archived/**    # disabled rule
+ *   deny  keyword ~password/i
+ *   allow folder ~^(Notes|Projects)/
+ *   #!disabled deny folder Archived/**
  */
 
 export interface ParsedRules {
@@ -68,7 +68,7 @@ function parseRuleLine(
 
   // Split only the first two tokens (mode and type) on whitespace,
   // then handle the remainder specially to support quoted patterns with spaces.
-  // e.g.: allow  folder  "00 Workpad/**"  GET,POST
+  // e.g.: allow  folder  "Inbox Folder/**"  GET,POST
   const firstSplit = content.match(/^(\S+)\s+(\S+)\s+([\s\S]*)$/);
   if (!firstSplit) {
     console.warn(
@@ -83,7 +83,7 @@ function parseRuleLine(
 
   const trimmedRemainder = remainder.trim();
   if (trimmedRemainder.startsWith('"')) {
-    // Quoted pattern — extract content between double quotes
+    // Quoted pattern: take what is between the double quotes.
     const closeQuote = trimmedRemainder.indexOf('"', 1);
     if (closeQuote === -1) {
       console.warn(
@@ -95,7 +95,7 @@ function parseRuleLine(
     const afterQuote = trimmedRemainder.slice(closeQuote + 1).trim();
     methodsStr = afterQuote || undefined;
   } else {
-    // Unquoted pattern — split on whitespace (existing behavior)
+    // Unquoted pattern: split on whitespace.
     const remainderParts = trimmedRemainder.split(/\s+/);
     if (remainderParts.length > 2) {
       console.warn(
@@ -136,7 +136,7 @@ function parseRuleLine(
   let regexFlags: string | undefined;
 
   if (isRegex) {
-    // Extract trailing flags: ~pattern/i → pattern="pattern", flags="i"
+    // Trailing flags: ~pattern/i gives pattern "pattern", flags "i".
     const flagMatch = cleanPattern.match(/\/([gimsuy]+)$/);
     if (flagMatch) {
       regexFlags = flagMatch[1];
@@ -292,7 +292,7 @@ async function mutateFile(
   try {
     content = await adapter.read(rulesPath);
   } catch {
-    // File doesn't exist yet — start empty
+    // No file yet: start empty.
   }
   const lines = content.split("\n");
   const updated = mutator(lines);
@@ -310,7 +310,7 @@ export async function appendRule(
 ): Promise<void> {
   const line = serializeRule(filterType, rule);
   await mutateFile(adapter, pluginDir, (lines) => {
-    // Ensure trailing newline before appending
+    // Start the new rule on a line of its own.
     if (lines.length > 0 && lines[lines.length - 1].trim() !== "") {
       lines.push("");
     }
@@ -364,7 +364,7 @@ export async function toggleRuleByLine(
  */
 export function generateDefaultRulesFile(): string {
   return `# ──────────────────────────────────────────────────────────────
-# Obsidian Local REST API NG — Access Rules
+# Local REST API NG: access rules
 # ──────────────────────────────────────────────────────────────
 #
 # Format:  MODE  FILTER_TYPE  PATTERN  [METHODS]
@@ -372,28 +372,31 @@ export function generateDefaultRulesFile(): string {
 #   MODE         allow | deny
 #   FILTER_TYPE  folder | name | tag | keyword
 #   PATTERN      glob pattern (or ~regex with tilde prefix)
-#                Quote patterns with spaces: "00 Workpad/**"
+#                Quote patterns with spaces: "Inbox Folder/**"
 #                Regex flags: ~pattern/i for case-insensitive
-#                Tag AND logic: #tag1+#tag2 (deny only if ALL present)
+#                Tag AND logic: #tag1+#tag2 (matches only when all are present)
 #   METHODS      optional: comma-separated (GET,PUT,POST,PATCH,DELETE)
 #
-# Rules are evaluated top-to-bottom. First match wins.
-# If no rule matches, the default policy from settings applies.
+# A note carrying the global deny or allow tag (see settings) is decided
+# by that tag alone. Otherwise rules are checked by type: folder, then
+# name, then tag, then keyword. Within a type, the first matching rule
+# wins. If no rule matches, the default policy from settings applies.
 #
 # Disable a rule without deleting it:
 #   #!disabled allow folder SomeFolder/**
 #
+# Comments go on their own line. A rule line takes no trailing comment.
+#
 # Examples:
-#   allow folder PAI/**
-#   allow folder Projects/**
+#   allow folder Notes/**
 #   deny  folder Private/**
-#   allow folder "00 Workpad/**"       # quote patterns with spaces
+#   allow folder "Inbox Folder/**"
 #   allow name   *.md
 #   deny  tag    #secret
-#   deny  tag    #draft+#internal      # deny only if ALL tags present
-#   deny  keyword password             GET,POST
-#   deny  keyword ~password/i          # case-insensitive regex match
-#   allow folder ~^(PAI|Public)/       # regex with ~ prefix
+#   deny  tag    #draft+#internal
+#   deny  keyword password  GET,POST
+#   deny  keyword ~password/i
+#   allow folder ~^(Notes|Public)/
 #
 # ──────────────────────────────────────────────────────────────
 

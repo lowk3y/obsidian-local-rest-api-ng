@@ -141,7 +141,7 @@ export function securitySettingsPage(plugin: LocalRestApi): SettingDefinitionPag
       },
       {
         name: "Access rules",
-        desc: "Loaded from access-rules.conf in the plugin directory. First match wins.",
+        desc: "Loaded from access-rules.conf in the plugin directory. Checked by type (folder, name, tag, keyword); within a type the first match wins.",
         render: (setting) => {
           const el = setting.settingEl.createDiv();
           void renderRules(plugin, el);

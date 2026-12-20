@@ -1,10 +1,10 @@
 {
 	"id": "local-rest-api-ng",
-	"name": "Local REST API with MCP",
+	"name": "Local REST API NG",
 	"version": "5.6.0",
 	"minAppVersion": "1.15.1",
-	"description": "A secure REST API and Model Context Protocol (MCP) server for your vault.",
-	"author": "Adam Coddington",
-	"authorUrl": "https://adamcoddington.net/",
+	"description": "REST API and MCP server for Obsidian with access filtering, read-only mode and audit logging.",
+	"author": "lowk3y (fork of coddingtonbear/obsidian-local-rest-api)",
+	"authorUrl": "https://github.com/lowk3y",
 	"isDesktopOnly": true
 }

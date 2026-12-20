@@ -35,7 +35,7 @@ export interface FilterConfig {
   rules: FilterRule[];
 }
 
-/** Security filter settings — merged into LocalRestApiSettings */
+/** Security filter settings, merged into LocalRestApiSettings. */
 export interface SecurityFilterSettings {
   securityFilterEnabled: boolean;
   defaultPolicy: FilterMode;

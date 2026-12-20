@@ -47,8 +47,7 @@ function collectFileTags(
 
 /**
  * Check global tags (#ai-deny, #ai-allow) ONLY.
- * This runs BEFORE all other filters — global tags are the highest priority override.
- * Global deny trumps global allow.
+ * Runs before every other filter. The deny tag beats the allow tag.
  * Returns a FilterDecision if a global tag matches, null otherwise.
  */
 export function checkGlobalTags(
@@ -60,18 +59,17 @@ export function checkGlobalTags(
 ): FilterDecision | null {
   const result = collectFileTags(filePath, metadataCache, vault);
 
-  // File doesn't exist yet (e.g. POST creating new file) — no tags to check,
-  // let folder/name rules decide access
+  // No file yet (a create): no tags, so the other rules decide.
   if (result.status === "file_not_found") {
     return null;
   }
 
-  // File exists but cache unavailable — fail-closed for security
+  // The file exists but its tags are not cached yet: deny rather than guess.
   if (result.status === "cache_unavailable") {
     if (globalDenyTag || globalAllowTag) {
       return {
         allowed: false,
-        reason: "Tag cache unavailable — denied (global tags configured)",
+        reason: "Tag cache unavailable, denied (global tags configured)",
         filterType: "tag",
       };
     }
@@ -80,7 +78,7 @@ export function checkGlobalTags(
 
   const lowerTags = result.tags;
 
-  // Global deny tag overrides everything — highest priority in the system
+  // The deny tag beats everything, including the allow tag.
   if (globalDenyTag && lowerTags.includes(globalDenyTag.toLowerCase())) {
     return {
       allowed: false,
@@ -89,7 +87,7 @@ export function checkGlobalTags(
     };
   }
 
-  // Global allow tag — overrides folder/name/keyword deny rules
+  // The allow tag beats every rule.
   if (globalAllowTag && lowerTags.includes(globalAllowTag.toLowerCase())) {
     return {
       allowed: true,
@@ -103,8 +101,8 @@ export function checkGlobalTags(
 
 /**
  * Check a vault file's tags against custom tag filter rules using Obsidian's MetadataCache.
- * Zero-IO: uses only cached metadata.
- * This runs at position 3 in the chain (after folder and name rules).
+ * Reads only cached metadata, never the file.
+ * Runs after the folder and name rules.
  * Returns a FilterDecision if a rule matches, null otherwise.
  */
 export function checkTagFilter(
@@ -115,17 +113,16 @@ export function checkTagFilter(
 ): FilterDecision | null {
   const result = collectFileTags(filePath, metadataCache, vault);
 
-  // File doesn't exist yet (e.g. POST creating new file) — no tags to check,
-  // let other filters decide access
+  // No file yet (a create): no tags, so the other rules decide.
   if (result.status === "file_not_found") {
     return null;
   }
 
-  // File exists but cache unavailable — fail-closed for security
+  // The file exists but its tags are not cached yet: deny rather than guess.
   if (result.status === "cache_unavailable") {
     return {
       allowed: false,
-      reason: "Tag cache unavailable — denied (tag rules configured)",
+      reason: "Tag cache unavailable, denied (tag rules configured)",
       filterType: "tag",
     };
   }
@@ -139,7 +136,7 @@ export function checkTagFilter(
     let matched = false;
 
     if (rule.pattern.includes("+")) {
-      // Compound AND logic: #draft+#internal matches only if ALL tags present
+      // #draft+#internal matches only when every listed tag is present.
       const requiredTags = rule.pattern.split("+").map((t) => t.trim().toLowerCase());
       matched = requiredTags.every((rt) => lowerTags.some((t) => t === rt));
     } else {
