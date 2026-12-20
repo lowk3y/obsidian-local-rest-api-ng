@@ -30,6 +30,9 @@
   "keywords": [],
   "author": "",
   "license": "MIT",
+  "dependencies": {
+    "minimatch": "^11.0.19"
+  },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
     "@modelcontextprotocol/node": "2.0.0",

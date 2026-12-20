@@ -46,7 +46,7 @@ function setup(existingContent: string, fileExists = true): {
   }
   app.vault._read = existingContent;
   app.vault.adapter._read = existingContent;
-  const ops = new VaultOperations(app, {} as LocalRestApiSettings);
+  const ops = new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings);
   return { app, ops };
 }
 
@@ -475,7 +475,7 @@ describe("simpleSearch limits", () => {
       }
       return matches.length ? { score: matches.length, matches } : null;
     };
-    return new VaultOperations(app, {} as LocalRestApiSettings);
+    return new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings);
   }
 
   afterEach(() => {
@@ -564,7 +564,7 @@ describe("simpleSearch surrogate handling", () => {
       };
     };
 
-    const ops = new VaultOperations(app, {} as LocalRestApiSettings);
+    const ops = new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings);
     return {
       ops,
       results: async () =>
@@ -627,7 +627,7 @@ describe("backlinks index caching", () => {
     app.vault._getAbstractFileByPath = file;
     app.metadataCache.resolvedLinks = { "a.md": { "note.md": 1 } };
 
-    const ops = new VaultOperations(app, {} as LocalRestApiSettings);
+    const ops = new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings);
     const build = jest.spyOn(ops, "buildBacklinksIndex");
 
     return {
@@ -1068,7 +1068,7 @@ describe("the configuration-directory backstop consults the disk", () => {
         "/vault/.obsidian",
       ]),
     );
-    return new VaultOperations(app, {} as LocalRestApiSettings);
+    return new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings);
   }
 
   test("readBinaryPath refuses an 8.3 short name for the config dir", async () => {
@@ -1120,7 +1120,7 @@ describe("bulk reads skip indexed files that live in the configuration directory
     );
     app.vault._markdownFiles = [mdFile("notes/a.md"), mdFile("notes/cfg/README.md")];
     app.vault._cachedRead = "needle";
-    return { app, ops: new VaultOperations(app, {} as LocalRestApiSettings) };
+    return { app, ops: new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings) };
   }
 
   test("simpleSearch does not read or return the aliased file", async () => {
@@ -1139,13 +1139,14 @@ describe("bulk reads skip indexed files that live in the configuration directory
   test("getAllTags does not count the aliased file", async () => {
     const { app, ops } = setupIndexedAlias();
     app.metadataCache._getFileCache = { tags: [{ tag: "#t" }] } as unknown as CachedMetadata;
-    expect(ops.getAllTags()).toEqual([{ name: "t", count: 1 }]);
+    expect(await ops.getAllTags()).toEqual([{ name: "t", count: 1 }]);
   });
 
   test("both are served when access is enabled", async () => {
     const { app } = setupIndexedAlias();
     const ops = new VaultOperations(app, {
       enableConfigDirAccess: true,
+      securityFilterEnabled: false,
     } as LocalRestApiSettings);
     const results = await ops.searchJsonLogic({ var: "path" });
     expect(results.map((r) => r.filename)).toEqual(["notes/a.md", "notes/cfg/README.md"]);
@@ -1188,7 +1189,7 @@ describe("resolvePathAndTarget authorizes every prefix it stats", () => {
         "/vault/notes",
       ]),
     );
-    const ops = new VaultOperations(app, {} as LocalRestApiSettings);
+    const ops = new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings);
     const resolved = await ops.resolvePathAndTarget([
       "notes",
       "cfg",
@@ -1209,7 +1210,7 @@ describe("resolvePathAndTarget authorizes every prefix it stats", () => {
     jest.spyOn(app.vault.adapter, "getBasePath").mockImplementation(() => {
       throw new Error("adapter has no base path");
     });
-    const ops = new VaultOperations(app, {} as LocalRestApiSettings);
+    const ops = new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings);
     await expect(
       ops.resolvePathAndTarget(["notes", "a.md", "heading", "Intro"]),
     ).rejects.toThrow("adapter has no base path");
@@ -1222,7 +1223,7 @@ describe("resolvePathAndTarget authorizes every prefix it stats", () => {
     jest.spyOn(fs.realpathSync, "native").mockImplementation(
       fakeRealpath({}, ["/vault", "/vault/.obsidian", "/vault/notes", "/vault/notes/a.md"]),
     );
-    const ops = new VaultOperations(app, {} as LocalRestApiSettings);
+    const ops = new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings);
     const resolved = await ops.resolvePathAndTarget(["notes", "a.md", "heading", "Intro"]);
     expect(resolved).toEqual({
       filePath: "notes/a.md",
@@ -1257,7 +1258,7 @@ describe("a write through a dangling symlink into the config dir is refused", ()
       if (target === undefined) throw Object.assign(new Error("EINVAL"), { code: "EINVAL" });
       return target;
     });
-    const ops = new VaultOperations(app, {} as LocalRestApiSettings);
+    const ops = new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings);
     await expect(
       ops.writeFileContent("notes/upload.bin", Buffer.from("pwned")),
     ).rejects.toThrow(ConfigDirAccessError);
@@ -1301,7 +1302,7 @@ describe("a write that replaces an entry checks where the entry's parent lands",
 
   test("MOVE with overwrite onto such a link is refused before the link is removed", async () => {
     const app = setup();
-    const ops = new VaultOperations(app, {} as LocalRestApiSettings);
+    const ops = new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings);
     await expect(ops.moveVaultFile("notes/payload.md", LINK, true)).rejects.toThrow(
       ConfigDirAccessError,
     );
@@ -1310,7 +1311,7 @@ describe("a write that replaces an entry checks where the entry's parent lands",
 
   test("COPY with overwrite onto such a link is refused before the link is removed", async () => {
     const app = setup();
-    const ops = new VaultOperations(app, {} as LocalRestApiSettings);
+    const ops = new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings);
     await expect(ops.copyVaultFile("notes/payload.md", LINK, true)).rejects.toThrow(
       ConfigDirAccessError,
     );
@@ -1319,21 +1320,21 @@ describe("a write that replaces an entry checks where the entry's parent lands",
 
   test("permanent DELETE of such a link is refused", async () => {
     const app = setup();
-    const ops = new VaultOperations(app, {} as LocalRestApiSettings);
+    const ops = new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings);
     await expect(ops.deleteVaultFile(LINK, true)).rejects.toThrow(ConfigDirAccessError);
     expect(app.vault.adapter._remove).toBeUndefined();
   });
 
   test("DELETE to trash of such a link is refused", async () => {
     const app = setup();
-    const ops = new VaultOperations(app, {} as LocalRestApiSettings);
+    const ops = new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings);
     await expect(ops.deleteVaultFile(LINK, false)).rejects.toThrow(ConfigDirAccessError);
   });
 
   test("an ordinary overwrite still proceeds", async () => {
     const app = setup();
     Object.assign(app.fileManager, { renameFile: jest.fn() });
-    const ops = new VaultOperations(app, {} as LocalRestApiSettings);
+    const ops = new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings);
     await ops.moveVaultFile("notes/payload.md", "notes/z.md", true);
     expect(app.vault.adapter._remove).toEqual(["notes/z.md"]);
   });
@@ -1375,7 +1376,7 @@ describe("bulk reads skip a .md-named symlink into the configuration directory",
     });
     app.vault._markdownFiles = [mdFile("notes/a.md"), mdFile("notes/key.md")];
     app.vault._cachedRead = "apiKey";
-    return { app, ops: new VaultOperations(app, {} as LocalRestApiSettings), readlink };
+    return { app, ops: new VaultOperations(app, { securityFilterEnabled: false } as LocalRestApiSettings), readlink };
   }
 
   test("simpleSearch does not return the link", async () => {

@@ -1,4 +1,5 @@
 import { ErrorCode, LocalRestApiSettings } from "./types";
+import { SECURITY_FILTER_DEFAULTS } from "./security/vaultGuard";
 
 export const CERT_NAME = "obsidian-local-rest-api.crt";
 
@@ -34,6 +35,7 @@ export const DEFAULT_SETTINGS: LocalRestApiSettings = {
   insecurePort: 27123,
   enableInsecureServer: false,
   enableSignedUrls: true,
+  ...SECURITY_FILTER_DEFAULTS,
 };
 
 export const ERROR_CODE_MESSAGES: Record<ErrorCode, string> = {

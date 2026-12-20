@@ -64,6 +64,7 @@ import {
   PathTraversalError,
   type LinkMemo,
 } from "./vaultPath";
+import { VaultGuard } from "./security/vaultGuard";
 
 /**
  * Every event Obsidian's metadata cache publicly declares, and every event its
@@ -112,6 +113,8 @@ export const BACKLINKS_INDEX_MAX_AGE_MS = 60_000;
  * step with the write instead of racing it.
  */
 export class VaultOperations {
+  // NG fork: access rules and read-only mode, checked by every read and write below.
+  readonly guard: VaultGuard;
   private cachedBacklinksIndex: Record<string, string[]> | null = null;
   private cachedBacklinksIndexBuiltAt = 0;
 
@@ -135,6 +138,7 @@ export class VaultOperations {
   };
 
   constructor(readonly app: App, readonly settings: LocalRestApiSettings) {
+    this.guard = new VaultGuard(app, settings);
     for (const event of METADATA_CACHE_EVENTS) {
       this.app.metadataCache.on(
         event as "resolved",
@@ -215,9 +219,9 @@ export class VaultOperations {
    *  contents out instead would be the same disclosure by another route. The
    *  matcher is built once per call so the whole index costs one on-disk lookup
    *  per directory, not per file. */
-  private readableMarkdownFiles(): TFile[] {
+  private async readableMarkdownFiles(op: string): Promise<TFile[]> {
     const files = this.app.vault.getMarkdownFiles();
-    if (this.settings.enableConfigDirAccess) return files;
+    if (this.settings.enableConfigDirAccess) return this.guard.readable(op, files, (file) => file.path);
     const inConfigDir = configDirMatcher(
       this.app.vault.configDir,
       onDiskAccessFor(this.app.vault.adapter),
@@ -234,7 +238,7 @@ export class VaultOperations {
         if (!current.has(key)) this.linkMemo.delete(key);
       }
     }
-    return readable;
+    return this.guard.readable(op, readable, (file) => file.path);
   }
 
   /** What {@link readableMarkdownFiles} remembers between searches: whether each
@@ -281,6 +285,7 @@ export class VaultOperations {
    *  directly. */
   async readBinaryPath(filePath: string): Promise<ArrayBuffer> {
     this.assertContained(filePath);
+    await this.guard.check("read", [filePath, "GET"]);
     return this.app.vault.adapter.readBinary(filePath);
   }
 
@@ -331,6 +336,7 @@ export class VaultOperations {
   }
 
   async getDocumentMapObject(file: TFile): Promise<DocumentMapObject> {
+    await this.guard.check("read", [file.path, "GET"]);
     const content = await this.app.vault.adapter.read(file.path);
     const documentMap = getDocumentMap(content);
 
@@ -352,6 +358,7 @@ export class VaultOperations {
    * precondition.
    */
   async getDocumentMapV2Object(file: TFile): Promise<PublicMap> {
+    await this.guard.check("read", [file.path, "GET"]);
     const content = await this.app.vault.adapter.read(file.path);
     return projectMap(buildModel(content));
   }
@@ -372,6 +379,7 @@ export class VaultOperations {
     target: ReadTarget,
     content?: string,
   ): Promise<ReadResult> {
+    await this.guard.check("read", [file.path, "GET"]);
     const text = content ?? (await this.app.vault.adapter.read(file.path));
     return readTarget(text, target);
   }
@@ -382,6 +390,7 @@ export class VaultOperations {
     target: string,
     targetDelimiter = "::",
   ): Promise<unknown> {
+    await this.guard.check("read", [file.path, "GET"]);
     const content = await this.app.vault.adapter.read(file.path);
     const documentMap = getDocumentMap(content);
 
@@ -459,6 +468,7 @@ export class VaultOperations {
     // that this API may read it. Gated here so a caller handing over a TFile it
     // found by other means is held to the same rule as one naming a path.
     this.assertContained(file.path);
+    await this.guard.check("read", [file.path, "GET"]);
     const metadata = await this.metadataObjectFor(file, backlinksIndex, includeContent, content);
     // Hashed from the text being returned, so the token always describes the
     // content beside it. For a valid UTF-8 file -- every note -- that is the same
@@ -519,6 +529,7 @@ export class VaultOperations {
 
   async renderFileToHtml(file: TFile, content?: string): Promise<string> {
     this.assertContained(file.path);
+    await this.guard.check("read", [file.path, "GET"]);
     const markdown = content ?? (await this.app.vault.cachedRead(file));
     const el = activeDocument.createElement("div");
     const component = new Component();
@@ -626,12 +637,15 @@ export class VaultOperations {
       ? dirPath.slice(0, -1)
       : dirPath;
     const prefix = normalizedPath ? normalizedPath + "/" : "";
+    const allowed = await this.guard.readable(
+      "list",
+      this.app.vault.getFiles().filter((e) => e.path.startsWith(prefix)),
+      (e) => e.path,
+    );
     const files = [
       ...new Set(
-        this.app.vault
-          .getFiles()
+        allowed
           .map((e) => e.path)
-          .filter((filename) => filename.startsWith(prefix))
           .map((filename) => {
             const subPath = filename.slice(prefix.length);
             if (subPath.indexOf("/") > -1) {
@@ -647,6 +661,7 @@ export class VaultOperations {
 
   async readFileContent(filePath: string): Promise<string> {
     this.assertContained(filePath);
+    await this.guard.check("read", [filePath, "GET"]);
     const file = this.app.vault.getAbstractFileByPath(filePath);
     if (!(file instanceof TFile)) {
       throw new Error(`File not found: ${filePath}`);
@@ -660,6 +675,7 @@ export class VaultOperations {
   // "does this file exist" answer is the same one `vault_read` gives.
   async readBinaryFileContent(filePath: string): Promise<ArrayBuffer> {
     this.assertContained(filePath);
+    await this.guard.check("read", [filePath, "GET"]);
     const file = this.app.vault.getAbstractFileByPath(filePath);
     if (!(file instanceof TFile)) {
       throw new Error(`File not found: ${filePath}`);
@@ -748,6 +764,7 @@ export class VaultOperations {
     preconditions?: WritePreconditions,
   ): Promise<string> {
     this.assertContained(filePath);
+    await this.guard.check("write", [filePath, "PUT"]);
     return this.withPathLocks([filePath], async () => {
       await this.enforcePreconditions(filePath, preconditions);
       try {
@@ -782,6 +799,7 @@ export class VaultOperations {
     preconditions?: WritePreconditions,
   ): Promise<string> {
     this.assertContained(filePath);
+    await this.guard.check("append", [filePath, "POST"]);
     return this.withPathLocks([filePath], async () => {
       await this.enforcePreconditions(filePath, preconditions);
       try {
@@ -811,6 +829,7 @@ export class VaultOperations {
     preconditions?: WritePreconditions,
   ): Promise<void> {
     this.assertEntryContained(filePath);
+    await this.guard.check("delete", [filePath, "DELETE"]);
     return this.withPathLocks([filePath], async () => {
       await this.enforcePreconditions(filePath, preconditions);
       return this.deleteUnlocked(filePath, permanent);
@@ -850,6 +869,7 @@ export class VaultOperations {
     if (!destinationPath) {
       throw new Error("Destination path must not be empty.");
     }
+    await this.guard.check("move", [sourcePath, "GET"], [sourcePath, "DELETE"], [destinationPath, "PUT"]);
     return this.withPathLocks([sourcePath, destinationPath], async () => {
       await this.enforcePreconditions(sourcePath, preconditions);
       return this.moveUnlocked(sourcePath, destinationPath, allowOverwrite);
@@ -877,6 +897,7 @@ export class VaultOperations {
           `Destination already exists: ${destinationPath}`,
         );
       }
+      await this.guard.check("overwrite", [destinationPath, "DELETE"]);
       await this.app.vault.adapter.remove(destinationPath);
     }
 
@@ -908,6 +929,7 @@ export class VaultOperations {
     if (!destinationPath) {
       throw new Error("Destination path must not be empty.");
     }
+    await this.guard.check("copy", [sourcePath, "GET"], [destinationPath, "PUT"]);
     return this.withPathLocks([sourcePath, destinationPath], async () => {
       await this.enforcePreconditions(sourcePath, preconditions);
       return this.copyUnlocked(sourcePath, destinationPath, allowOverwrite);
@@ -937,6 +959,7 @@ export class VaultOperations {
           `Destination already exists: ${destinationPath}`,
         );
       }
+      await this.guard.check("overwrite", [destinationPath, "DELETE"]);
       await this.app.vault.adapter.remove(destinationPath);
     }
 
@@ -971,6 +994,7 @@ export class VaultOperations {
     preconditions?: WritePreconditions,
   ): Promise<string> {
     this.assertContained(filePath);
+    await this.guard.check("patch", [filePath, "PATCH"]);
     return this.withPathLocks([filePath], async () => {
       await this.enforcePreconditions(filePath, preconditions);
       return this.patchFileSectionUnlocked(
@@ -1037,6 +1061,7 @@ export class VaultOperations {
     preconditions?: WritePreconditions,
   ): Promise<PatchResult> {
     this.assertContained(filePath);
+    await this.guard.check("patch", [filePath, "PATCH"]);
     return this.withPathLocks([filePath], async () => {
       await this.enforcePreconditions(filePath, preconditions);
       const file = this.app.vault.getAbstractFileByPath(filePath);
@@ -1061,7 +1086,7 @@ export class VaultOperations {
     const results: SearchResponseItem[] = [];
     const search = prepareSimpleSearch(query);
 
-    for (const file of this.readableMarkdownFiles()) {
+    for (const file of await this.readableMarkdownFiles("search")) {
       const cachedContents = await this.app.vault.cachedRead(file);
 
       const filenamePrefix = file.basename + "\n\n";
@@ -1126,7 +1151,7 @@ export class VaultOperations {
     const backlinksIndex = this.getBacklinksIndex();
     const includeContent = JSON.stringify(query).includes('"content"');
 
-    for (const file of this.readableMarkdownFiles()) {
+    for (const file of await this.readableMarkdownFiles("search")) {
       const fileContext = await this.metadataObjectFor(file, backlinksIndex, includeContent);
 
       try {
@@ -1199,9 +1224,9 @@ export class VaultOperations {
     return [widenedStart, widenedEnd];
   }
 
-  getAllTags(): Array<{ name: string; count: number }> {
+  async getAllTags(): Promise<Array<{ name: string; count: number }>> {
     const tagCounts: Record<string, number> = {};
-    for (const file of this.readableMarkdownFiles()) {
+    for (const file of await this.readableMarkdownFiles("tags")) {
       const cache = this.app.metadataCache.getFileCache(file);
       if (!cache) continue;
       const fileTags = getAllTags(cache);
@@ -1236,6 +1261,7 @@ export class VaultOperations {
   }
 
   executeCommand(commandId: string): void {
+    this.guard.assertWritable("command", commandId);
     const cmd = this.app.commands.commands[commandId];
     if (!cmd) {
       throw new CommandNotFoundError(`Command not found: ${commandId}`);
@@ -1245,6 +1271,7 @@ export class VaultOperations {
 
   openVaultFile(filePath: string, newLeaf = false): void {
     this.assertContained(filePath);
+    this.guard.assertWritable("open", filePath);
     // Intentionally fire-and-forget: the caller (POST /open/) has already
     // responded by the time this settles, since a client asking Obsidian to
     // focus a file has no reason to wait on that UI action finishing. The

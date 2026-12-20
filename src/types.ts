@@ -106,6 +106,13 @@ export interface LocalRestApiSettings {
    * the risk above.
    */
   enableConfigDirAccess?: boolean;
+
+  // Security filtering (NG fork); see src/security/vaultGuard.ts.
+  securityFilterEnabled?: boolean;
+  defaultPolicy?: "deny" | "allow";
+  readOnlyMode?: boolean;
+  globalAllowTag?: string;
+  globalDenyTag?: string;
 }
 
 declare module "obsidian" {

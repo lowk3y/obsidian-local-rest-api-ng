@@ -121,6 +121,7 @@ describe("event streams over REST", () => {
       insecurePort: 2,
       enableInsecureServer: false,
       enableSignedUrls: true,
+      securityFilterEnabled: false,
     };
     app = new App();
     // @ts-ignore: the mock App does not match Obsidian's App exactly
@@ -700,7 +701,7 @@ describe("EventStreams expiry", () => {
     let now = 1_000_000;
     const app = new App();
     // @ts-ignore: the mock App does not match Obsidian's App exactly
-    const operations = new VaultOperations(app, {});
+    const operations = new VaultOperations(app, { securityFilterEnabled: false });
     // @ts-ignore: the mock App does not match Obsidian's App exactly
     const events = new EventStreams(app, operations, () => now);
     const subscription = events.subscribe("vault", "modify", null, 60);
@@ -715,7 +716,7 @@ describe("EventStreams filters", () => {
   function streams(): EventStreams {
     const app = new App();
     // @ts-ignore: the mock App does not match Obsidian's App exactly
-    const operations = new VaultOperations(app, {});
+    const operations = new VaultOperations(app, { securityFilterEnabled: false });
     // @ts-ignore: the mock App does not match Obsidian's App exactly
     return new EventStreams(app, operations);
   }

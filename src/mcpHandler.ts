@@ -23,6 +23,7 @@ import { TFile } from "obsidian";
 import { dedent } from "ts-dedent";
 
 import { VaultOperations } from "./vaultOperations";
+import { runAsMcp } from "./security/vaultGuard";
 import type { InstructionInput, ReadTarget } from "markdown-patch-2";
 import { InstructionInputObjectSchema, versionOf } from "markdown-patch-2";
 import { parseEntityTagCondition, WritePreconditions } from "./conditionalRequests";
@@ -859,7 +860,7 @@ export class McpHandler {
       annotations,
       callback: async (args: unknown) => {
         try {
-          const result = await callback(args as Args);
+          const result = await runAsMcp(() => callback(args as Args));
           if (this.settings.enableVerboseLogging) {
             console.debug(`[MCP] ${name} => ok`);
           }
@@ -1880,7 +1881,7 @@ export class McpHandler {
       {},
       READ_ONLY_ANNOTATIONS,
       async () => {
-        return this.text({ tags: this.ops.getAllTags() });
+        return this.text({ tags: await this.ops.getAllTags() });
       },
     );
 

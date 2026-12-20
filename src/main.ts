@@ -57,6 +57,7 @@ export {
 import { PluginManifest } from "obsidian";
 import { configureHttpServerTimeouts } from "./serverTimeouts";
 import { closeServer, describeServerError, listenServer } from "./serverBinding";
+import { initSecurity, securitySettingsPage } from "./security/settings";
 
 type ServerProtocol = "HTTP" | "HTTPS";
 type ServerStatus =
@@ -86,6 +87,7 @@ export default class LocalRestApi extends Plugin {
       this.manifest,
       this.settings
     );
+    await initSecurity(this);
     this.requestHandler.setupRouter();
 
     if (!this.settings.apiKey) {
@@ -845,6 +847,7 @@ export class LocalRestApiSettingTab extends PluginSettingTab {
               });
             },
           },
+          securitySettingsPage(this.plugin),
           {
             type: "page",
             name: t("setting.advancedSettingsHeading"),

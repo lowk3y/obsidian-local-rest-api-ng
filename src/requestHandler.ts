@@ -97,6 +97,7 @@ import {
   vaultPathIsInConfigDir,
 } from "./vaultPath";
 import { McpHandler } from "./mcpHandler";
+import { AccessDeniedError } from "./security/vaultGuard";
 import { MetadataCacheObserver, StateRegistry, clampStateReadTimeout } from "./serverState";
 import { VaultSubresourceRegistry } from "./vaultSubresources";
 import {
@@ -690,7 +691,7 @@ export default class RequestHandler {
    *  to reach `errorHandler`, which answers it with the policy's own status and
    *  error code. Called first in any catch that would otherwise swallow it. */
   private rethrowIfRefused(error: unknown): void {
-    if (error instanceof PathTraversalError || error instanceof ConfigDirAccessError) {
+    if (error instanceof PathTraversalError || error instanceof ConfigDirAccessError || error instanceof AccessDeniedError) {
       throw error;
     }
   }
@@ -2263,6 +2264,7 @@ export default class RequestHandler {
       res.set("Content-Location", encodeVaultPath(actualPath));
       this.returnCannedResponse(res, { statusCode: 204 });
     } catch (error) {
+      this.rethrowIfRefused(error);
       if (error instanceof PreconditionFailedError) {
         this.returnPreconditionFailed(res, error);
       } else if (error instanceof FileNotFoundError) {
@@ -2369,6 +2371,7 @@ export default class RequestHandler {
       res.set("Content-Location", encodeVaultPath(actualPath));
       this.returnCannedResponse(res, { statusCode: 204 });
     } catch (error) {
+      this.rethrowIfRefused(error);
       if (error instanceof PreconditionFailedError) {
         this.returnPreconditionFailed(res, error);
       } else if (error instanceof FileNotFoundError) {
@@ -2619,7 +2622,7 @@ export default class RequestHandler {
   }
 
   async tagsGet(_req: express.Request, res: express.Response): Promise<void> {
-    res.json({ tags: this.operations.getAllTags() });
+    res.json({ tags: await this.operations.getAllTags() });
   }
 
   async commandGet(_req: express.Request, res: express.Response): Promise<void> {
@@ -2633,6 +2636,7 @@ export default class RequestHandler {
     try {
       this.operations.executeCommand(req.params.commandId);
     } catch (err) {
+      this.rethrowIfRefused(err);
       if (err instanceof CommandNotFoundError) {
         this.returnCannedResponse(res, { statusCode: 404 });
       } else {
@@ -2827,6 +2831,10 @@ export default class RequestHandler {
       this.returnCannedResponse(res, {
         errorCode: ErrorCode.ConfigDirAccessNotAllowed,
       });
+      return;
+    }
+    if (err instanceof AccessDeniedError) {
+      res.status(403).json({ message: "Access denied", errorCode: err.errorCode });
       return;
     }
     // Every conditional write maps this itself; this is the backstop for one
