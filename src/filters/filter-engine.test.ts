@@ -569,3 +569,46 @@ describe("FilterEngine.evaluateFile", () => {
     });
   });
 });
+
+describe("attachments are judged by folder and name rules only", () => {
+  function attachmentEngine(folderMode: "allow" | "deny" | null, keywordDeny: string | null) {
+    const app = new App();
+    const png = new TFile();
+    png.path = "Assets/diagram.png";
+    png.extension = "png";
+    app.vault._getAbstractFileByPath = png;
+    app.metadataCache._getFileCache = null; // Obsidian never indexes non-markdown
+    app.vault._cachedRead = "binary bytes with secret inside";
+    // @ts-ignore - mock App
+    const engine = new FilterEngine(app);
+    const rule = (mode: "allow" | "deny", pattern: string) => ({
+      id: `r-${pattern}`, mode, pattern, isRegex: false, enabled: true, description: "test",
+    });
+    engine.fileRules = {
+      folder: folderMode ? [rule(folderMode, "Assets/**")] : [],
+      name: [],
+      tag: [rule("deny", "#secret")],
+      keyword: keywordDeny ? [rule("deny", keywordDeny)] : [],
+    };
+    return engine;
+  }
+
+  it("allows an attachment in an allowed folder although it has no tag cache", async () => {
+    const result = await attachmentEngine("allow", null).evaluateFile("Assets/diagram.png", defaultSettings);
+    expect(result.allowed).toBe(true);
+  });
+
+  it("denies an attachment in a denied folder", async () => {
+    const result = await attachmentEngine("deny", null).evaluateFile("Assets/diagram.png", defaultSettings);
+    expect(result.allowed).toBe(false);
+  });
+
+  it("ignores tag and keyword rules for an attachment, so the default policy decides", async () => {
+    const result = await attachmentEngine(null, "secret").evaluateFile("Assets/diagram.png", {
+      ...defaultSettings,
+      defaultPolicy: "allow",
+    });
+    expect(result.allowed).toBe(true);
+    expect(result.reason).toContain("Default policy");
+  });
+});

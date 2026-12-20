@@ -109,15 +109,22 @@ export class FilterEngine {
 
     await this.waitForTagCache(filePath);
 
+    // Obsidian only indexes markdown, so an attachment (image, PDF, ...) has no
+    // tags and is judged by folder and name rules alone.
+    const existing = this.app.vault.getAbstractFileByPath(filePath);
+    const attachment = !!existing && "extension" in existing && existing.extension !== "md";
+
     // Global tags come first: the deny tag beats every rule, the allow tag
     // beats every rule but the deny tag.
-    const globalTagResult = checkGlobalTags(
-      filePath,
-      this.app.metadataCache,
-      this.app.vault,
-      settings.globalAllowTag,
-      settings.globalDenyTag,
-    );
+    const globalTagResult = attachment
+      ? null
+      : checkGlobalTags(
+          filePath,
+          this.app.metadataCache,
+          this.app.vault,
+          settings.globalAllowTag,
+          settings.globalDenyTag,
+        );
     if (globalTagResult) {
       return globalTagResult;
     }
@@ -127,8 +134,8 @@ export class FilterEngine {
         method ? rules.filter((rule) => this.methodAllowed(rule, method)) : rules;
       const folder = applies(this.fileRules.folder);
       const name = applies(this.fileRules.name);
-      const tag = applies(this.fileRules.tag);
-      const keyword = applies(this.fileRules.keyword);
+      const tag = attachment ? [] : applies(this.fileRules.tag);
+      const keyword = attachment ? [] : applies(this.fileRules.keyword);
 
       const result =
         (folder.length > 0 ? checkFolderFilter(filePath, folder) : null) ??

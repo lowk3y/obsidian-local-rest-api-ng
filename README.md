@@ -225,7 +225,7 @@ The file has to be valid as a whole. If it cannot be read, or any line is not a 
 
 ### Tags
 
-A note tagged `#ai-deny` is always denied, and one tagged `#ai-allow` is always allowed, whatever the rules say. The deny tag wins when a note has both. Both tags can be renamed in settings, and they count in frontmatter `tags` (a list or a single string) as well as inline. A note whose tags Obsidian has not indexed yet is denied.
+A note tagged `#ai-deny` is always denied, and one tagged `#ai-allow` is always allowed, whatever the rules say. The deny tag wins when a note has both. Both tags can be renamed in settings, and they count in frontmatter `tags` (a list or a single string) as well as inline. A note Obsidian has not indexed yet is held for up to two seconds while it indexes, then denied if its tags are still unknown. Attachments (images, PDFs and other non-markdown files) have no tags, so tag and keyword rules do not apply to them; folder and name rules decide.
 
 ### Default policy
 
