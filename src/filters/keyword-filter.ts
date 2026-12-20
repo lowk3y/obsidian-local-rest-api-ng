@@ -1,4 +1,11 @@
+import type { TAbstractFile } from "obsidian";
 import type { FilterRule, FilterDecision } from "./types";
+
+/** The slice of Obsidian's Vault this filter reads through. */
+export interface KeywordVault {
+  getAbstractFileByPath(path: string): TAbstractFile | null;
+  cachedRead(file: TAbstractFile): Promise<string>;
+}
 
 /**
  * Scan file content for keywords/patterns using vault.cachedRead().
@@ -8,12 +15,12 @@ import type { FilterRule, FilterDecision } from "./types";
 export async function checkKeywordFilter(
   filePath: string,
   rules: FilterRule[],
-  vault: any,
+  vault: KeywordVault,
 ): Promise<FilterDecision | null> {
   const file = vault.getAbstractFileByPath(filePath);
   if (!file) return null;
 
-  let content: string | null = null;
+  let content: string;
 
   try {
     content = await vault.cachedRead(file);
@@ -33,12 +40,12 @@ export async function checkKeywordFilter(
 
       if (rule.isRegex) {
         try {
-          matched = new RegExp(rule.pattern, rule.regexFlags).test(content!);
+          matched = new RegExp(rule.pattern, rule.regexFlags).test(content);
         } catch {
           continue;
         }
       } else {
-        matched = content!.indexOf(rule.pattern) !== -1;
+        matched = content.indexOf(rule.pattern) !== -1;
       }
 
       if (matched) {

@@ -21,13 +21,13 @@ describe("checkFolderFilter", () => {
     it("matches files directly in folder", () => {
       const result = checkFolderFilter("Notes/file.md", rules);
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(true);
+      expect(result.allowed).toBe(true);
     });
 
     it("matches files in nested subfolders", () => {
       const result = checkFolderFilter("Notes/sub/deep/file.md", rules);
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(true);
+      expect(result.allowed).toBe(true);
     });
 
     it("does not match files outside the folder", () => {
@@ -43,7 +43,7 @@ describe("checkFolderFilter", () => {
     it("matches directory entries (trailing slash)", () => {
       const result = checkFolderFilter("Notes/subfolder/", rules);
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(true);
+      expect(result.allowed).toBe(true);
     });
   });
 
@@ -56,13 +56,13 @@ describe("checkFolderFilter", () => {
     it("denies files matching first rule", () => {
       const result = checkFolderFilter("Private/secret.md", rules);
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(false);
+      expect(result.allowed).toBe(false);
     });
 
     it("allows files matching second rule", () => {
       const result = checkFolderFilter("Public/readme.md", rules);
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(true);
+      expect(result.allowed).toBe(true);
     });
   });
 
@@ -74,13 +74,13 @@ describe("checkFolderFilter", () => {
     it("matches Notes folder via regex", () => {
       const result = checkFolderFilter("Notes/file.md", rules);
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(true);
+      expect(result.allowed).toBe(true);
     });
 
     it("matches Projects folder via regex", () => {
       const result = checkFolderFilter("Projects/app.ts", rules);
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(true);
+      expect(result.allowed).toBe(true);
     });
 
     it("does not match other folders", () => {
@@ -98,7 +98,7 @@ describe("checkFolderFilter", () => {
     it("skips disabled rules", () => {
       const result = checkFolderFilter("Notes/file.md", rules);
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(false); // Hits the catch-all deny
+      expect(result.allowed).toBe(false); // Hits the catch-all deny
     });
   });
 
@@ -108,8 +108,8 @@ describe("checkFolderFilter", () => {
     it("returns allowed=false for deny rules", () => {
       const result = checkFolderFilter("Secret/notes.md", rules);
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(false);
-      expect(result!.filterType).toBe("folder");
+      expect(result.allowed).toBe(false);
+      expect(result.filterType).toBe("folder");
     });
   });
 
@@ -128,19 +128,19 @@ describe("checkFolderFilter", () => {
     it("matches case-insensitively with /i flag", () => {
       const result = checkFolderFilter("Private/secret.md", rules);
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(false);
+      expect(result.allowed).toBe(false);
     });
 
     it("matches lowercase with /i flag", () => {
       const result = checkFolderFilter("private/secret.md", rules);
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(false);
+      expect(result.allowed).toBe(false);
     });
 
     it("matches uppercase with /i flag", () => {
       const result = checkFolderFilter("PRIVATE/secret.md", rules);
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(false);
+      expect(result.allowed).toBe(false);
     });
   });
 
@@ -152,7 +152,7 @@ describe("checkFolderFilter", () => {
     it("matches exact case", () => {
       const result = checkFolderFilter("private/secret.md", rules);
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(false);
+      expect(result.allowed).toBe(false);
     });
 
     it("does not match different case without /i", () => {
@@ -167,7 +167,7 @@ describe("checkFolderFilter", () => {
     it("matches dot files with dot: true", () => {
       const result = checkFolderFilter(".obsidian/config.json", rules);
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(true);
+      expect(result.allowed).toBe(true);
     });
   });
 });
@@ -176,8 +176,8 @@ describe("brace patterns", () => {
   const rules = [makeRule({ pattern: "{Private,Secret}/**", mode: "deny" })];
 
   it("matches each brace alternative", () => {
-    expect(checkFolderFilter("Private/a.md", rules)!.allowed).toBe(false);
-    expect(checkFolderFilter("Secret/b.md", rules)!.allowed).toBe(false);
+    expect(checkFolderFilter("Private/a.md", rules).allowed).toBe(false);
+    expect(checkFolderFilter("Secret/b.md", rules).allowed).toBe(false);
   });
 
   it("leaves paths outside the braces unmatched", () => {

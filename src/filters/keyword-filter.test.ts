@@ -28,7 +28,7 @@ describe("checkKeywordFilter", () => {
       );
 
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(false);
+      expect(result.allowed).toBe(false);
     });
 
     it("does not match when keyword absent", async () => {
@@ -70,7 +70,7 @@ describe("checkKeywordFilter", () => {
       );
 
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(false);
+      expect(result.allowed).toBe(false);
     });
 
     it("matches all-caps with regexFlags=i", async () => {
@@ -84,7 +84,7 @@ describe("checkKeywordFilter", () => {
       );
 
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(false);
+      expect(result.allowed).toBe(false);
     });
 
     it("regex without /i stays case-sensitive", async () => {
@@ -113,7 +113,7 @@ describe("checkKeywordFilter", () => {
       );
 
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(false);
+      expect(result.allowed).toBe(false);
     });
   });
 });

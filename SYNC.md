@@ -25,7 +25,7 @@ Upstream is [coddingtonbear/obsidian-local-rest-api](https://github.com/coddingt
 3. Run the unit tests, the type check and a build:
 
    ```
-   node_modules/.bin/jest -t '^(?!.*getReportedValidityDays returns null when the material does not parse).*$'
+   node_modules/.bin/jest
    node_modules/.bin/tsc -noEmit -skipLibCheck
    node esbuild.config.mjs production
    ```
@@ -43,4 +43,4 @@ Upstream is [coddingtonbear/obsidian-local-rest-api](https://github.com/coddingt
 
 ## Excluded upstream tests
 
-- `getReportedValidityDays › returns null when the material does not parse`. Its result depends on the current date against a fixture certificate, and it fails with or without this fork's changes.
+None. `getReportedValidityDays › returns null when the material does not parse` used to fail from December 2026 on, because it passed the current date against a fixture certificate issued 2026-01-01. The fork passes the fixture date instead.

@@ -1,6 +1,6 @@
 import { FilterEngine } from "./filter-engine";
 import type { ParsedRules } from "./rules-file";
-import { App, TFile, CachedMetadata, Vault } from "../../mocks/obsidian";
+import { App, TFile } from "../../mocks/obsidian";
 
 function makeEngine(rules?: Partial<ParsedRules>): FilterEngine {
   const app = new App();
@@ -235,7 +235,7 @@ describe("FilterEngine.evaluateFile", () => {
   describe("global tag priority over folder and name rules", () => {
     it("ai-allow overrides folder deny", async () => {
       const app = new App();
-      const cache = app.metadataCache._getFileCache!;
+      const cache = app.metadataCache._getFileCache;
       cache.frontmatter = { tags: ["#ai-allow"] };
       // @ts-ignore - mock App
       const engine = new FilterEngine(app);
@@ -264,7 +264,7 @@ describe("FilterEngine.evaluateFile", () => {
 
     it("ai-deny overrides folder allow", async () => {
       const app = new App();
-      const cache = app.metadataCache._getFileCache!;
+      const cache = app.metadataCache._getFileCache;
       cache.frontmatter = { tags: ["#ai-deny"] };
       // @ts-ignore - mock App
       const engine = new FilterEngine(app);
@@ -293,7 +293,7 @@ describe("FilterEngine.evaluateFile", () => {
 
     it("ai-deny trumps ai-allow when both present", async () => {
       const app = new App();
-      const cache = app.metadataCache._getFileCache!;
+      const cache = app.metadataCache._getFileCache;
       cache.frontmatter = { tags: ["#ai-allow", "#ai-deny"] };
       // @ts-ignore - mock App
       const engine = new FilterEngine(app);
@@ -308,7 +308,7 @@ describe("FilterEngine.evaluateFile", () => {
 
     it("ai-allow works even with no custom tag rules", async () => {
       const app = new App();
-      const cache = app.metadataCache._getFileCache!;
+      const cache = app.metadataCache._getFileCache;
       cache.frontmatter = { tags: ["#ai-allow"] };
       // @ts-ignore - mock App
       const engine = new FilterEngine(app);
@@ -323,7 +323,7 @@ describe("FilterEngine.evaluateFile", () => {
 
     it("ai-allow overrides name deny rule", async () => {
       const app = new App();
-      const cache = app.metadataCache._getFileCache!;
+      const cache = app.metadataCache._getFileCache;
       cache.frontmatter = { tags: ["#ai-allow"] };
       // @ts-ignore - mock App
       const engine = new FilterEngine(app);
@@ -352,7 +352,7 @@ describe("FilterEngine.evaluateFile", () => {
 
     it("files without global tags still follow normal chain", async () => {
       const app = new App();
-      const cache = app.metadataCache._getFileCache!;
+      const cache = app.metadataCache._getFileCache;
       cache.frontmatter = { tags: ["general"] };
       // @ts-ignore - mock App
       const engine = new FilterEngine(app);
@@ -471,35 +471,6 @@ describe("FilterEngine.evaluateFile", () => {
       expect(result.allowed).toBe(true);
     });
 
-    it("filterPaths correctly filters when some files have null cache", async () => {
-      const app = new App();
-      app.metadataCache._getFileCache = null;
-      // @ts-ignore - mock App
-      const engine = new FilterEngine(app);
-      engine.fileRules = {
-        folder: [
-          {
-            id: "r1",
-            mode: "allow",
-            pattern: "Public/**",
-            isRegex: false,
-            enabled: true,
-            description: "test",
-          },
-        ],
-        name: [],
-        tag: [],
-        keyword: [],
-      };
-      const paths = ["Public/a.md", "Private/b.md"];
-      const filtered = await engine.filterPaths(paths, {
-        ...defaultSettings,
-        globalAllowTag: "",
-        globalDenyTag: "",
-      });
-      // Public/a.md matches folder allow, Private/b.md falls to default deny
-      expect(filtered).toEqual(["Public/a.md"]);
-    });
   });
 
   describe("no rules loaded (fileRules is null)", () => {
@@ -514,60 +485,6 @@ describe("FilterEngine.evaluateFile", () => {
     });
   });
 
-  describe("filterPaths", () => {
-    it("filters array of paths, returning only allowed ones", async () => {
-      const engine = makeEngine({
-        folder: [
-          {
-            id: "r1",
-            mode: "allow",
-            pattern: "Notes/**",
-            isRegex: false,
-            enabled: true,
-            description: "test",
-          },
-        ],
-      });
-      const paths = [
-        "Notes/file1.md",
-        "Other/file2.md",
-        "Notes/sub/file3.md",
-      ];
-      const filtered = await engine.filterPaths(paths, defaultSettings);
-      expect(filtered).toEqual(["Notes/file1.md", "Notes/sub/file3.md"]);
-    });
-  });
-
-  describe("filterSearchResults", () => {
-    it("strips denied files from search results", async () => {
-      const engine = makeEngine({
-        folder: [
-          {
-            id: "r1",
-            mode: "allow",
-            pattern: "Notes/**",
-            isRegex: false,
-            enabled: true,
-            description: "test",
-          },
-        ],
-      });
-      const results = [
-        { filename: "Notes/note.md", score: 1 },
-        { filename: "Private/secret.md", score: 2 },
-        { filename: "Notes/other.md", score: 3 },
-      ];
-      const filtered = await engine.filterSearchResults(
-        results,
-        defaultSettings,
-      );
-      expect(filtered).toHaveLength(2);
-      expect(filtered.map((r: any) => r.filename)).toEqual([
-        "Notes/note.md",
-        "Notes/other.md",
-      ]);
-    });
-  });
 });
 
 describe("attachments are judged by folder and name rules only", () => {

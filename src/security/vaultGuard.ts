@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "async_hooks";
 import type { App } from "obsidian";
 import { FilterEngine } from "../filters/filter-engine";
-import type { FilterDecision, FilterMode, HttpMethod } from "../filters/types";
+import type { FilterDecision, HttpMethod } from "../filters/types";
 import type { AuditLogger } from "../audit/audit-logger";
 import { onDiskAccessFor, PATH_ESCAPES_VAULT_MESSAGE, PathTraversalError, vaultPathResolver } from "../vaultPath";
 

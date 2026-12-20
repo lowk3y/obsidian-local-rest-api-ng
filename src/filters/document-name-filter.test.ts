@@ -19,7 +19,7 @@ describe("checkDocumentNameFilter", () => {
     const rules = [makeRule({ pattern: "*.md", mode: "allow" })];
     const result = checkDocumentNameFilter("folder/note.md", rules);
     expect(result).not.toBeNull();
-    expect(result!.allowed).toBe(true);
+    expect(result.allowed).toBe(true);
   });
 
   it("does not match different extension", () => {
@@ -35,14 +35,14 @@ describe("checkDocumentNameFilter", () => {
       rules,
     );
     expect(result).not.toBeNull();
-    expect(result!.allowed).toBe(false);
+    expect(result.allowed).toBe(false);
   });
 
   it("handles file at root (no folder)", () => {
     const rules = [makeRule({ pattern: "*.md", mode: "allow" })];
     const result = checkDocumentNameFilter("note.md", rules);
     expect(result).not.toBeNull();
-    expect(result!.allowed).toBe(true);
+    expect(result.allowed).toBe(true);
   });
 
   it("matches regex patterns against basename", () => {
@@ -54,7 +54,7 @@ describe("checkDocumentNameFilter", () => {
       rules,
     );
     expect(result).not.toBeNull();
-    expect(result!.allowed).toBe(false);
+    expect(result.allowed).toBe(false);
   });
 
   it("skips disabled rules", () => {
@@ -68,6 +68,6 @@ describe("checkDocumentNameFilter", () => {
   it("returns correct filterType", () => {
     const rules = [makeRule({ pattern: "*.md", mode: "allow" })];
     const result = checkDocumentNameFilter("note.md", rules);
-    expect(result!.filterType).toBe("document-name");
+    expect(result.filterType).toBe("document-name");
   });
 });

@@ -273,7 +273,7 @@ export async function loadRulesFile(
     result.grouped.name.length +
     result.grouped.tag.length +
     result.grouped.keyword.length;
-  console.log(
+  console.debug(
     `[REST API] Loaded ${total} active rules (${result.entries.length} total) from access-rules.conf`,
   );
   return result;

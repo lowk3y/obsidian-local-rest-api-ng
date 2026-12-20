@@ -1,4 +1,4 @@
-import type { App, DataAdapter, TFile } from "obsidian";
+import type { App, DataAdapter, TAbstractFile, TFile } from "obsidian";
 import type {
   FilterDecision,
   FilterMode,
@@ -11,6 +11,11 @@ import { checkDocumentNameFilter } from "./document-name-filter";
 import { checkGlobalTags, checkTagFilter } from "./tag-filter";
 import { checkKeywordFilter } from "./keyword-filter";
 import { loadRulesFile } from "./rules-file";
+
+/** Shape check, not instanceof: this module loads outside Obsidian. */
+function isMarkdownFile(file: TAbstractFile | null): file is TFile {
+  return !!file && "extension" in file && file.extension === "md";
+}
 
 /** How long to wait for Obsidian to index a note before judging its tags. */
 export const TagCacheWaitMs = 2000;
@@ -44,8 +49,7 @@ export class FilterEngine {
   private async waitForTagCache(filePath: string): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(filePath);
     const cache = this.app.metadataCache;
-    // Duck-typed so this module loads outside Obsidian (the integration tests import it).
-    if (!file || !("extension" in file) || file.extension !== "md" || cache.getFileCache(file as TFile)) return;
+    if (!isMarkdownFile(file) || cache.getFileCache(file)) return;
     await new Promise<void>((resolve) => {
       const done = () => {
         window.clearTimeout(timer);
@@ -154,38 +158,5 @@ export class FilterEngine {
       allowed: settings.defaultPolicy === "allow",
       reason: `Default policy: ${settings.defaultPolicy}`,
     };
-  }
-
-  /**
-   * Filter an array of vault paths, returning only allowed paths.
-   * Used for directory listing and search result post-filtering.
-   */
-  async filterPaths(paths: string[], settings: any): Promise<string[]> {
-    const results = await Promise.all(
-      paths.map(async (p) => {
-        const decision = await this.evaluateFile(p, settings, "GET");
-        return decision.allowed ? p : null;
-      }),
-    );
-    return results.filter((p): p is string => p !== null);
-  }
-
-  /**
-   * Filter search results array, stripping denied files.
-   * Works with both simple search (filename field) and JSON search.
-   */
-  async filterSearchResults(
-    results: any[],
-    settings: any,
-  ): Promise<any[]> {
-    const filtered = await Promise.all(
-      results.map(async (item) => {
-        const path = item.filename ?? item.path;
-        if (!path) return item; // No path to filter
-        const decision = await this.evaluateFile(path, settings, "GET");
-        return decision.allowed ? item : null;
-      }),
-    );
-    return filtered.filter((item) => item !== null);
   }
 }

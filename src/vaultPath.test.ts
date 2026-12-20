@@ -1,4 +1,5 @@
 import fs from "fs";
+import os from "os";
 import { DataAdapter, FileSystemAdapter } from "../mocks/obsidian";
 import { fakeReadlink, fakeRealpath } from "../mocks/disk";
 import {
@@ -724,9 +725,9 @@ describe("folding trailing dots and spaces is linear in the segment length", () 
 
 describe("resolver fails closed without a vault root", () => {
   test("a vault folder missing on disk resolves to nothing, so the guard refuses", () => {
-    const missing = `${fs.mkdtempSync(`${require("os").tmpdir()}/nogone-`)}/not-there`;
+    const missing = `${fs.mkdtempSync(`${os.tmpdir()}/nogone-`)}/not-there`;
     // @ts-ignore: the mock adapter stands in for Obsidian's
-    const onDisk = onDiskAccessFor(new FileSystemAdapter(missing))!;
+    const onDisk = onDiskAccessFor(new FileSystemAdapter(missing));
     expect(vaultPathResolver(onDisk)("Public/new.md")).toBeNull();
   });
 });

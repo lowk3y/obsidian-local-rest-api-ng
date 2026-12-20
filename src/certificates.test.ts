@@ -638,8 +638,8 @@ describe("getReportedValidityDays", () => {
   });
 
   test("returns null when the material does not parse", () => {
-    expect(getReportedValidityDays({ ...crypto, cert: "garbage" }, new Date())).toBeNull();
-    expect(getReportedValidityDays({ ...crypto, caCert: "garbage" }, new Date())).toBeNull();
+    expect(getReportedValidityDays({ ...crypto, cert: "garbage" }, issuedAt)).toBeNull();
+    expect(getReportedValidityDays({ ...crypto, caCert: "garbage" }, issuedAt)).toBeNull();
   });
 });
 

@@ -870,7 +870,7 @@ describe("openVaultFile", () => {
     jest.spyOn(app.workspace, "openLinkText").mockRejectedValue(new Error("no such leaf"));
     const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
 
-    ops.openVaultFile(MD_PATH);
+    await ops.openVaultFile(MD_PATH);
     // Let the rejected promise's .catch handler run.
     await new Promise((resolve) => setImmediate(resolve));
 

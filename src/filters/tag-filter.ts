@@ -1,4 +1,13 @@
+import type { CachedMetadata, TAbstractFile } from "obsidian";
 import type { FilterRule, FilterDecision } from "./types";
+
+/** The slices of Obsidian's Vault and MetadataCache the tag filters read through. */
+export interface TagVault {
+  getAbstractFileByPath(path: string): TAbstractFile | null;
+}
+export interface TagMetadataCache {
+  getFileCache(file: TAbstractFile): CachedMetadata | null;
+}
 
 type TagResult =
   | { status: "found"; tags: string[] }
@@ -14,8 +23,8 @@ type TagResult =
  */
 function collectFileTags(
   filePath: string,
-  metadataCache: any,
-  vault: any,
+  metadataCache: TagMetadataCache,
+  vault: TagVault,
 ): TagResult {
   const file = vault.getAbstractFileByPath(filePath);
   if (!file) return { status: "file_not_found" };
@@ -52,8 +61,8 @@ function collectFileTags(
  */
 export function checkGlobalTags(
   filePath: string,
-  metadataCache: any,
-  vault: any,
+  metadataCache: TagMetadataCache,
+  vault: TagVault,
   globalAllowTag: string,
   globalDenyTag: string,
 ): FilterDecision | null {
@@ -108,8 +117,8 @@ export function checkGlobalTags(
 export function checkTagFilter(
   filePath: string,
   rules: FilterRule[],
-  metadataCache: any,
-  vault: any,
+  metadataCache: TagMetadataCache,
+  vault: TagVault,
 ): FilterDecision | null {
   const result = collectFileTags(filePath, metadataCache, vault);
 

@@ -65,7 +65,7 @@ export class AuditLogger {
             resolve();
           } catch (err) {
             // A failed clear must reach the caller; a failed log line is not worth a crash.
-            if (kind === "control") reject(err);
+            if (kind === "control") reject(err instanceof Error ? err : new Error(String(err)));
             else resolve();
           }
         },

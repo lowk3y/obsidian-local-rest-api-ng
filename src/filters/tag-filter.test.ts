@@ -1,5 +1,5 @@
 import { checkGlobalTags, checkTagFilter } from "./tag-filter";
-import { App, TFile, CachedMetadata, Vault, MetadataCache } from "../../mocks/obsidian";
+import { App, CachedMetadata } from "../../mocks/obsidian";
 
 describe("checkGlobalTags", () => {
   it("denies when cache null and global deny tag configured", () => {
@@ -16,9 +16,9 @@ describe("checkGlobalTags", () => {
     );
 
     expect(result).not.toBeNull();
-    expect(result!.allowed).toBe(false);
-    expect(result!.reason).toContain("Tag cache unavailable");
-    expect(result!.filterType).toBe("tag");
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain("Tag cache unavailable");
+    expect(result.filterType).toBe("tag");
   });
 
   it("denies when cache null and global allow tag configured", () => {
@@ -34,8 +34,8 @@ describe("checkGlobalTags", () => {
     );
 
     expect(result).not.toBeNull();
-    expect(result!.allowed).toBe(false);
-    expect(result!.reason).toContain("Tag cache unavailable");
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain("Tag cache unavailable");
   });
 
   it("denies when cache null and both global tags configured", () => {
@@ -51,7 +51,7 @@ describe("checkGlobalTags", () => {
     );
 
     expect(result).not.toBeNull();
-    expect(result!.allowed).toBe(false);
+    expect(result.allowed).toBe(false);
   });
 
   it("returns null when cache null and no global tags configured", () => {
@@ -99,8 +99,8 @@ describe("checkGlobalTags", () => {
     );
 
     expect(result).not.toBeNull();
-    expect(result!.allowed).toBe(false);
-    expect(result!.reason).toContain("Global deny tag");
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain("Global deny tag");
   });
 
   it("allows when file has global allow tag", () => {
@@ -117,8 +117,8 @@ describe("checkGlobalTags", () => {
     );
 
     expect(result).not.toBeNull();
-    expect(result!.allowed).toBe(true);
-    expect(result!.reason).toContain("Global allow tag");
+    expect(result.allowed).toBe(true);
+    expect(result.reason).toContain("Global allow tag");
   });
 
   it("returns null when cache available but no global tags match", () => {
@@ -160,9 +160,9 @@ describe("checkTagFilter", () => {
     );
 
     expect(result).not.toBeNull();
-    expect(result!.allowed).toBe(false);
-    expect(result!.reason).toContain("Tag cache unavailable");
-    expect(result!.filterType).toBe("tag");
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain("Tag cache unavailable");
+    expect(result.filterType).toBe("tag");
   });
 
   it("returns null when vault file not found (e.g. POST creating new file)", () => {
@@ -211,7 +211,7 @@ describe("checkTagFilter", () => {
     );
 
     expect(result).not.toBeNull();
-    expect(result!.allowed).toBe(true);
+    expect(result.allowed).toBe(true);
   });
 
   it("denies when tag matches deny rule", () => {
@@ -236,7 +236,7 @@ describe("checkTagFilter", () => {
     );
 
     expect(result).not.toBeNull();
-    expect(result!.allowed).toBe(false);
+    expect(result.allowed).toBe(false);
   });
 
   it("returns null when cache available but no tag rules match", () => {
@@ -289,7 +289,7 @@ describe("checkTagFilter", () => {
       );
 
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(false);
+      expect(result.allowed).toBe(false);
     });
 
     it("does not match when only one compound tag is present", () => {
@@ -339,7 +339,7 @@ describe("checkTagFilter", () => {
       );
 
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(false);
+      expect(result.allowed).toBe(false);
     });
 
     it("handles three-tag compound rule", () => {
@@ -368,7 +368,7 @@ describe("checkTagFilter", () => {
       );
 
       expect(result).not.toBeNull();
-      expect(result!.allowed).toBe(false);
+      expect(result.allowed).toBe(false);
     });
   });
 });
