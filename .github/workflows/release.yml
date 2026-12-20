@@ -3,37 +3,81 @@ on:
   push:
     tags:
       - 'v*'
+
+permissions:
+  contents: read
+
 jobs:
+  # Runs the repository's code and its dependencies with a read-only token.
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
-          fetch-tags: true
+          persist-credentials: false
 
-      - name: Fetch annotated tag objects
-        run: git fetch --tags --force
+      - name: Fetch the annotated tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
 
       - name: Use Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
+          cache: npm
+
+      - name: Install
+        run: npm ci
 
       - name: Build
-        run: |
-          npm install
-          npm run build --if-present
+        run: npm run build
 
       - name: Type check
         run: npm run typecheck
 
       - name: Run tests
         run: npm test
+
+      - name: Check the tag matches manifest.json
+        # A pre-release tag (one with a "-") is a test build and skips this.
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(node -p 'require("./manifest.json").version')
+          test "$TAG" = "v$version" || { echo "tag $TAG does not match manifest version $version"; exit 1; }
+
+      - name: Release notes from the tag message
+        env:
+          TAG: ${{ github.ref_name }}
+        run: git tag -l --format='%(contents:body)' "$TAG" > notes.md
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release
+          path: |
+            main.js
+            manifest.json
+            styles.css
+            notes.md
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the write token and runs no repository code.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release
 
       - name: Attest build artifacts
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
@@ -45,9 +89,11 @@ jobs:
 
       - name: Create release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
         run: |
-          gh release create "${{ github.ref_name }}" \
-            --title "${{ github.ref_name }}" \
-            --notes "$(git tag -l --format='%(contents:body)' '${{ github.ref_name }}')" \
+          prerelease=""
+          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$TAG" --title "$TAG" --notes-file notes.md $prerelease \
             main.js manifest.json styles.css
