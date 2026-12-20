@@ -31,7 +31,7 @@ import type { IRoute, Request, Router } from "express";
 import type { z } from "zod";
 
 /** The plugin ID the host registers itself under in Obsidian's plugin registry. */
-export const LOCAL_REST_API_PLUGIN_ID = "obsidian-local-rest-api";
+export const LOCAL_REST_API_PLUGIN_ID = "local-rest-api-ng";
 
 /**
  * Behavior hints attached to a registered MCP tool.

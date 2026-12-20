@@ -231,7 +231,7 @@ export default class RequestHandler {
    * behind.
    */
   private authenticationFailureStore: MemoryStore | null = null;
-  vaultSubresources = new VaultSubresourceRegistry();
+  vaultSubresources = new VaultSubresourceRegistry(() => this.operations.guard.assertExtensionsAllowed());
   // Holds the implementation type rather than LocalRestApiPublicApi: the `GET /`
   // handler reads getRoutes()/getMcpTools(), which are host-only and therefore
   // absent from the published interface. registerApiExtension still hands
@@ -243,7 +243,7 @@ export default class RequestHandler {
   mcpHandler: McpHandler;
   // The host's own contribution to the `state` section of `GET /`, and the extensions'.
   readonly metadataCacheObserver: MetadataCacheObserver;
-  readonly stateRegistry = new StateRegistry();
+  readonly stateRegistry = new StateRegistry(() => this.operations.guard.assertExtensionsAllowed());
   // One signer per handler, so the MCP tools that mint links and the REST middleware
   // that redeems them share a secret — and that secret lives exactly as long as this
   // handler does.
@@ -283,6 +283,7 @@ export default class RequestHandler {
   }
 
   registerApiExtension(manifest: PluginManifest): LocalRestApiPublicApi {
+    this.operations.guard.assertExtensionsAllowed();
     const existing = this.apiExtensions.get(manifest.id);
     if (existing) {
       return existing.api;
@@ -822,9 +823,7 @@ export default class RequestHandler {
         // read as "no match" and fall through to a listing or a 404. Everything
         // else here is ENOTDIR — a path segment is a file, not a directory — which
         // is a genuine no-match.
-        if (e instanceof PathTraversalError || e instanceof ConfigDirAccessError) {
-          throw e;
-        }
+        this.rethrowIfRefused(e);
       }
     }
 
@@ -3145,6 +3144,11 @@ export default class RequestHandler {
       }),
     );
 
+    // NG fork: the active file is judged before any /active/ handler names it.
+    this.api.use("/active/", (req, _res, next) => {
+      const file = this.app.workspace.getActiveFile();
+      (file ? this.operations.guard.check("read", [file.path, "GET"]) : Promise.resolve()).then(() => next(), next);
+    });
     this.api
       .route("/active/*")
       .get(this.handle((rq, rs) => this.activeFileGet(rq, rs)))

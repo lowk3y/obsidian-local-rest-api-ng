@@ -43,6 +43,7 @@ describe("sessionful MCP client interoperability", () => {
     const ops = {
       app: { vault: { getAbstractFileByPath: jest.fn() }, workspace: { getActiveFile: jest.fn() } },
       getAllTags: jest.fn().mockReturnValue([{ name: "todo", count: 1 }]),
+      guard: { assertExtensionsAllowed: jest.fn() },
     };
     // @ts-ignore: partial VaultOperations stand-in
     mcp = new McpHandler(ops, DEFAULT_SETTINGS);

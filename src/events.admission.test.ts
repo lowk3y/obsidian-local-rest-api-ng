@@ -20,7 +20,7 @@ import { App } from "../mocks/obsidian";
 function streams(): EventStreams {
   const app = new App();
   // @ts-ignore: the mock App does not match Obsidian's App exactly
-  const operations = new VaultOperations(app, {});
+  const operations = new VaultOperations(app, { allowUnfilteredExtensions: true });
   // @ts-ignore: the mock App does not match Obsidian's App exactly
   return new EventStreams(app, operations);
 }

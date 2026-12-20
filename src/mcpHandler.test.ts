@@ -73,6 +73,8 @@ function bytesOf(text: string): ArrayBuffer {
 function makeMockOps() {
   const mockFile = makeMockFile();
   return {
+    // NG fork: the guard is VaultOperations' own; these tests exercise the tools alone.
+    guard: { check: jest.fn().mockResolvedValue(undefined), assertExtensionsAllowed: jest.fn() },
     app: {
       vault: {
         configDir: ".obsidian",

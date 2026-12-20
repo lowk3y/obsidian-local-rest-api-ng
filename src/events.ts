@@ -407,6 +407,7 @@ export class EventStreams {
    * segment, or an event already registered.
    */
   addExtensionEvent(emitter: string, event: string, definition: ExtensionEventDefinition): void {
+    this.operations.guard.assertExtensionsAllowed();
     if (isEventEmitterName(emitter)) {
       throw new Error(`"${emitter}" is a built-in event emitter and cannot be extended.`);
     }
@@ -510,6 +511,7 @@ export class EventStreams {
       sessions: new Set(),
     };
     this.subscriptions.set(subscription.id, subscription);
+    this.operations.guard.note(`event subscription ${emitter}/${event}, subscriber: ${subscription.id}`);
     return subscription;
   }
 
@@ -718,6 +720,13 @@ export class EventStreams {
     listening: Subscription[],
   ): Promise<{ full: Record<string, unknown>; withoutContent: Record<string, unknown> } | null> {
     if (isEventEmitterName(emitter)) {
+      // NG fork: no event about a denied path, before anything is read for it.
+      const leaf = event === "active-leaf-change" ? (args[0] as WorkspaceLeaf | null)?.view : null;
+      const paths = [
+        pathOf(leaf && "file" in leaf ? (leaf as { file: unknown }).file : args[0]),
+        event === "rename" && typeof args[1] === "string" ? args[1] : null,
+      ].filter((p): p is string => p !== null);
+      if ((await this.operations.guard.allowedPaths(paths)).length !== paths.length) return null;
       const includeContent = listening.some((subscription) => subscription.includeContent);
       const serializer = (SERIALIZERS[emitter] as Record<string, Serializer>)[event];
       const serialized = await serializer(
@@ -760,7 +769,7 @@ export class EventStreams {
         frontmatter: {},
         content: "",
         links: [],
-        backlinks: [...(this.operations.getBacklinksIndex()[file.path] ?? [])],
+        backlinks: await this.operations.guard.allowedPaths([...(this.operations.getBacklinksIndex()[file.path] ?? [])]),
         unresolvedLinks: [],
       };
     }

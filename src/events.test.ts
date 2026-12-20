@@ -122,6 +122,7 @@ describe("event streams over REST", () => {
       enableInsecureServer: false,
       enableSignedUrls: true,
       securityFilterEnabled: false,
+      allowUnfilteredExtensions: true,
     };
     app = new App();
     // @ts-ignore: the mock App does not match Obsidian's App exactly

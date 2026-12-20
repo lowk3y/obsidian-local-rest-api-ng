@@ -523,8 +523,9 @@ export class McpHandler {
   // A `resource_link` to a signed download URL, plus a markdown link in a text block for
   // clients that render only text. Addressed to the user: the model gains nothing from a
   // URL it cannot follow, and the link is for a person to click or a shell to fetch.
-  private downloadLinkResult(path: string): CallToolResult {
+  private async downloadLinkResult(path: string): Promise<CallToolResult> {
     const normalized = this.normalizedFilePath(path);
+    await this.ops.guard.check("sign", [normalized, "GET"]);
     const file = this.existingFile(normalized);
     const mimeType = mime.lookup(normalized) || "application/octet-stream";
     const { url, expiresAt } = this.signedUrlFor("GET", normalized);
@@ -894,6 +895,7 @@ export class McpHandler {
     callback: (args: Record<string, unknown>) => Promise<unknown>,
     annotations?: ToolAnnotations,
   ): () => void {
+    this.ops.guard.assertExtensionsAllowed();
     this.assertToolNameNotReserved(name);
     const registered = this.tool(name, description, schema, annotations ?? {}, async (args) =>
       this.text(await callback(args as Record<string, unknown>)),
@@ -903,6 +905,7 @@ export class McpHandler {
 
   /** Registers an extension's tool whose callback returns the complete result. */
   public registerToolDefinition(definition: McpToolDefinition): () => void {
+    this.ops.guard.assertExtensionsAllowed();
     const { name } = definition;
     this.assertToolNameNotReserved(name);
     const registered = this.tool(
@@ -918,6 +921,7 @@ export class McpHandler {
 
   /** Registers an extension's resource at a fixed URI. */
   public registerResource(definition: McpResourceDefinition): () => void {
+    this.ops.guard.assertExtensionsAllowed();
     const registered = this.addResource(
       definition.name,
       definition.uri,
@@ -929,6 +933,7 @@ export class McpHandler {
 
   /** Registers an extension's family of resources addressed by a URI template. */
   public registerResourceTemplate(definition: McpResourceTemplateDefinition): () => void {
+    this.ops.guard.assertExtensionsAllowed();
     const { name, list } = definition;
     const key = `resource-template:${name}`;
     this.assertUnregistered(key, `MCP resource template "${name}"`);
@@ -951,6 +956,7 @@ export class McpHandler {
 
   /** Registers an extension's prompt. */
   public registerPrompt(definition: McpPromptDefinition): () => void {
+    this.ops.guard.assertExtensionsAllowed();
     const { name } = definition;
     const key = `prompt:${name}`;
     this.assertUnregistered(key, `MCP prompt "${name}"`);
@@ -1163,6 +1169,7 @@ export class McpHandler {
         { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
         async ({ path }: { path: string }) => {
           const normalized = this.normalizedFilePath(path);
+          await this.ops.guard.check("sign", [normalized, "PUT"]);
           const mimeType = mime.lookup(normalized) || "application/octet-stream";
           const { url, expiresAt } = this.signedUrlFor("PUT", normalized);
           // Only what varies per call, plus the ready-to-run command. `method` and
@@ -1744,6 +1751,7 @@ export class McpHandler {
       READ_ONLY_ANNOTATIONS,
       async () => {
         const file = this.getActiveFile();
+        await this.ops.guard.check("read", [file.path, "GET"]);
         return this.text({ path: file.path });
       },
     );

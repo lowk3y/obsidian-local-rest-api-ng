@@ -113,6 +113,8 @@ export interface LocalRestApiSettings {
   readOnlyMode?: boolean;
   globalAllowTag?: string;
   globalDenyTag?: string;
+  /** Let other plugins add routes, MCP tools and events; they bypass the access rules. */
+  allowUnfilteredExtensions?: boolean;
 }
 
 declare module "obsidian" {

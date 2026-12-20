@@ -94,6 +94,7 @@ describe("requestHandler", () => {
       insecurePort: 2,
       enableInsecureServer: false,
       securityFilterEnabled: false,
+      allowUnfilteredExtensions: true,
     };
   }
   describe("requestIsAuthenticated", () => {

@@ -273,7 +273,11 @@ export class VaultOperations {
     filePath: string,
   ): Promise<ReturnType<typeof this.app.vault.adapter.stat>> {
     this.assertContained(filePath);
-    return this.app.vault.adapter.stat(filePath);
+    const stat = await this.app.vault.adapter.stat(filePath);
+    // A missing path is judged like an existing file, so 403 does not mean "exists".
+    // Folders are not: their listing is filtered entry by entry.
+    if (stat?.type !== "folder") await this.guard.check("read", [filePath, "GET"]);
+    return stat;
   }
 
   /** Read a path's raw bytes straight from the adapter, through the gate.
@@ -500,9 +504,9 @@ export class VaultOperations {
       .map((tag) => tag.replace(/^#/, ""))
       .filter((value, index, self) => self.indexOf(value) === index);
 
-    const links = Object.keys(
+    const links = await this.guard.allowedPaths(Object.keys(
       this.app.metadataCache.resolvedLinks[file.path] ?? {},
-    );
+    ));
     const unresolvedLinks = Object.keys(
       this.app.metadataCache.unresolvedLinks[file.path] ?? {},
     );
@@ -511,7 +515,7 @@ export class VaultOperations {
     // Copied rather than handed out: the cached index outlives the response
     // built from it, so one caller mutating what it was given would otherwise
     // reach every caller after it.
-    const backlinks = [...(index[file.path] ?? [])];
+    const backlinks = await this.guard.allowedPaths([...(index[file.path] ?? [])]);
 
     return {
       tags: filteredTags,
@@ -764,8 +768,8 @@ export class VaultOperations {
     preconditions?: WritePreconditions,
   ): Promise<string> {
     this.assertContained(filePath);
-    await this.guard.check("write", [filePath, "PUT"]);
     return this.withPathLocks([filePath], async () => {
+      await this.guard.check("write", [filePath, "PUT"]);
       await this.enforcePreconditions(filePath, preconditions);
       try {
         await this.app.vault.createFolder(path.dirname(filePath));
@@ -799,8 +803,8 @@ export class VaultOperations {
     preconditions?: WritePreconditions,
   ): Promise<string> {
     this.assertContained(filePath);
-    await this.guard.check("append", [filePath, "POST"]);
     return this.withPathLocks([filePath], async () => {
+      await this.guard.check("append", [filePath, "POST"]);
       await this.enforcePreconditions(filePath, preconditions);
       try {
         await this.app.vault.createFolder(path.dirname(filePath));
@@ -829,8 +833,8 @@ export class VaultOperations {
     preconditions?: WritePreconditions,
   ): Promise<void> {
     this.assertEntryContained(filePath);
-    await this.guard.check("delete", [filePath, "DELETE"]);
     return this.withPathLocks([filePath], async () => {
+      await this.guard.check("delete", [filePath, "DELETE"]);
       await this.enforcePreconditions(filePath, preconditions);
       return this.deleteUnlocked(filePath, permanent);
     });
@@ -869,8 +873,8 @@ export class VaultOperations {
     if (!destinationPath) {
       throw new Error("Destination path must not be empty.");
     }
-    await this.guard.check("move", [sourcePath, "GET"], [sourcePath, "DELETE"], [destinationPath, "PUT"]);
     return this.withPathLocks([sourcePath, destinationPath], async () => {
+      await this.guard.check("move", [sourcePath, "GET"], [sourcePath, "DELETE"], [destinationPath, "PUT"]);
       await this.enforcePreconditions(sourcePath, preconditions);
       return this.moveUnlocked(sourcePath, destinationPath, allowOverwrite);
     });
@@ -929,8 +933,8 @@ export class VaultOperations {
     if (!destinationPath) {
       throw new Error("Destination path must not be empty.");
     }
-    await this.guard.check("copy", [sourcePath, "GET"], [destinationPath, "PUT"]);
     return this.withPathLocks([sourcePath, destinationPath], async () => {
+      await this.guard.check("copy", [sourcePath, "GET"], [destinationPath, "PUT"]);
       await this.enforcePreconditions(sourcePath, preconditions);
       return this.copyUnlocked(sourcePath, destinationPath, allowOverwrite);
     });
@@ -994,8 +998,8 @@ export class VaultOperations {
     preconditions?: WritePreconditions,
   ): Promise<string> {
     this.assertContained(filePath);
-    await this.guard.check("patch", [filePath, "PATCH"]);
     return this.withPathLocks([filePath], async () => {
+      await this.guard.check("patch", [filePath, "PATCH"]);
       await this.enforcePreconditions(filePath, preconditions);
       return this.patchFileSectionUnlocked(
         filePath, targetType, target, operation, content, contentType, options,
@@ -1061,8 +1065,8 @@ export class VaultOperations {
     preconditions?: WritePreconditions,
   ): Promise<PatchResult> {
     this.assertContained(filePath);
-    await this.guard.check("patch", [filePath, "PATCH"]);
     return this.withPathLocks([filePath], async () => {
+      await this.guard.check("patch", [filePath, "PATCH"]);
       await this.enforcePreconditions(filePath, preconditions);
       const file = this.app.vault.getAbstractFileByPath(filePath);
       if (!(file instanceof TFile)) {

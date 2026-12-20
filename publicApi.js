@@ -3,7 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.ApiVersionUnsupportedError = exports.LOCAL_REST_API_PLUGIN_ID = void 0;
 exports.getAPI = getAPI;
 /** The plugin ID the host registers itself under in Obsidian's plugin registry. */
-exports.LOCAL_REST_API_PLUGIN_ID = "obsidian-local-rest-api";
+exports.LOCAL_REST_API_PLUGIN_ID = "local-rest-api-ng";
 /**
  * Thrown by {@link getAPI} when the caller asks for an extension API version newer
  * than the installed plugin implements.

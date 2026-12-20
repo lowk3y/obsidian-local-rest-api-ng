@@ -10,12 +10,14 @@ export const SECURITY_FILTER_DEFAULTS: {
   readOnlyMode: boolean;
   globalAllowTag: string;
   globalDenyTag: string;
+  allowUnfilteredExtensions: boolean;
 } = {
   securityFilterEnabled: true,
   defaultPolicy: "deny",
   readOnlyMode: false,
   globalAllowTag: "#ai-allow",
   globalDenyTag: "#ai-deny",
+  allowUnfilteredExtensions: false,
 };
 
 export enum SecurityErrorCode {
@@ -33,7 +35,8 @@ export class AccessDeniedError extends Error {
     readonly errorCode: SecurityErrorCode,
     readonly path: string,
   ) {
-    super(`Access denied: ${path}`);
+    // The path stays out of the message: the caller may not have named it (the active file).
+    super("Access denied");
   }
 }
 
@@ -99,6 +102,30 @@ export class VaultGuard {
       });
     }
     return items.filter((_, i) => allowed[i]);
+  }
+
+  /** The paths that may be read, without a log line: for links and event
+   *  payloads, where a line per item would drown the log. */
+  async allowedPaths(paths: string[]): Promise<string[]> {
+    if (!this.enabled) return paths;
+    const allowed = await Promise.all(paths.map(async (p) => (await this.judge(p, "GET")).allowed));
+    return paths.filter((_, i) => allowed[i]);
+  }
+
+  /** Called by every public registry that adds a remote door (routes, MCP tools,
+   *  resources, prompts, events, sub-resources, state): extensions bypass the access
+   *  rules, so they stay off unless the owner allows them. This is a cooperation
+   *  boundary for well-behaved extensions; an in-process plugin that monkeypatches
+   *  these objects is out of scope. */
+  assertExtensionsAllowed(): void {
+    if (!(this.settings.allowUnfilteredExtensions ?? SECURITY_FILTER_DEFAULTS.allowUnfilteredExtensions)) {
+      throw new Error("Extensions are off: they bypass the access rules. Turn on allowUnfilteredExtensions to allow them.");
+    }
+  }
+
+  /** An informational audit line, naming the door. */
+  note(message: string): void {
+    this.audit?.logError({ level: "info", message: `${message}, door: ${this.door()}` });
   }
 
   // Fail closed: a rule that throws denies.

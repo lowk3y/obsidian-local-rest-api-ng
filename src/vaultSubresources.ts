@@ -69,8 +69,12 @@ function decodeSegments(raw: string): { decoded: string[]; trailingSlash: boolea
 export class VaultSubresourceRegistry {
   private routers = new Map<string, express.Router>();
 
+  /** `beforeRegister` may refuse (NG fork: the extension switch). */
+  constructor(private readonly beforeRegister: () => void = () => undefined) {}
+
   /** Claims `name` for `router`. Throws if the name is invalid, reserved, or taken. */
   register(name: string, router: express.Router): void {
+    this.beforeRegister();
     if (name === "" || name.includes("/")) {
       throw new Error(
         `Invalid vault sub-resource name "${name}": it must be a single, non-empty path segment.`,

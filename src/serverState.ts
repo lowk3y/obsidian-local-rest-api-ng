@@ -118,6 +118,9 @@ export type ExtensionStates = Record<string, Record<string, unknown> | null>;
  */
 export class StateRegistry {
   private readonly providers = new Map<string, StateDefinition>();
+
+  /** `beforeAdd` may refuse (NG fork: the extension switch). */
+  constructor(private readonly beforeAdd: () => void = () => undefined) {}
   /** Owners whose most recent read failed and has been warned about. */
   private readonly warned = new Set<string>();
 
@@ -126,6 +129,7 @@ export class StateRegistry {
    * that removes it. Throws for a namespace the host reserves or one already registered.
    */
   add(owner: string, definition: StateDefinition): () => void {
+    this.beforeAdd();
     validateStateDefinition(definition);
     if (BUILT_IN_STATE_NAMESPACES.includes(owner)) {
       throw new Error(`The state namespace "${owner}" is reserved by Obsidian Local REST API.`);
