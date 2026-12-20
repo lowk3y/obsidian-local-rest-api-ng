@@ -1,4 +1,4 @@
-import type { App, DataAdapter } from "obsidian";
+import type { App, DataAdapter, TFile } from "obsidian";
 import type {
   FilterDecision,
   FilterMode,
@@ -12,9 +12,14 @@ import { checkGlobalTags, checkTagFilter } from "./tag-filter";
 import { checkKeywordFilter } from "./keyword-filter";
 import { loadRulesFile } from "./rules-file";
 
+/** How long to wait for Obsidian to index a note before judging its tags. */
+export const TagCacheWaitMs = 2000;
+
 export class FilterEngine {
   /** Rules loaded from access-rules.conf */
   fileRules: ParsedRules | null = null;
+
+  tagCacheWaitMs = TagCacheWaitMs;
 
   constructor(private app: App) {}
 
@@ -28,6 +33,33 @@ export class FilterEngine {
   ): boolean {
     if (!rule?.methods || rule.methods.length === 0) return true;
     return rule.methods.includes(method.toUpperCase() as HttpMethod);
+  }
+
+  /**
+   * A note just written may not be indexed yet, and its tags cannot be judged
+   * without the cache entry. Wait for Obsidian to index it (`changed` for this
+   * file, or `resolved`), at most `tagCacheWaitMs`; the tag check then fails
+   * closed if it is still missing. Only markdown is indexed, so only it waits.
+   */
+  private async waitForTagCache(filePath: string): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(filePath);
+    const cache = this.app.metadataCache;
+    // Duck-typed so this module loads outside Obsidian (the integration tests import it).
+    if (!file || !("extension" in file) || file.extension !== "md" || cache.getFileCache(file as TFile)) return;
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        window.clearTimeout(timer);
+        cache.off("changed", onChanged);
+        cache.off("resolved", done);
+        resolve();
+      };
+      const onChanged = (changed: TFile) => {
+        if (changed.path === filePath) done();
+      };
+      const timer = window.setTimeout(done, this.tagCacheWaitMs);
+      cache.on("changed", onChanged);
+      cache.on("resolved", done);
+    });
   }
 
   /** Why the last reload failed; while set, every file is denied. */
@@ -74,6 +106,8 @@ export class FilterEngine {
     if (this.rulesError) {
       return { allowed: false, reason: `access-rules.conf unusable: ${this.rulesError}` };
     }
+
+    await this.waitForTagCache(filePath);
 
     // Global tags come first: the deny tag beats every rule, the allow tag
     // beats every rule but the deny tag.
