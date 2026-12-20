@@ -22,6 +22,8 @@ import responseTime from "response-time";
 import queryString from "query-string";
 import WildcardRegexp from "glob-to-regexp";
 import path from "path";
+import { createHash, timingSafeEqual } from "crypto";
+import { createPathGuard, vaultPathProblem } from "./pathGuard";
 import {
   applyPatch,
   getDocumentMap,
@@ -91,7 +93,7 @@ export default class RequestHandler {
     this.api = express();
     this.settings = settings;
 
-    this.apiExtensionRouter = express.Router();
+    this.apiExtensionRouter = express.Router({ caseSensitive: true });
 
     this.api.set("json spaces", 2);
 
@@ -127,7 +129,7 @@ export default class RequestHandler {
       }
     }
     if (!api) {
-      const router = express.Router();
+      const router = express.Router({ caseSensitive: true });
       this.apiExtensionRouter.use(router);
       api = new LocalRestApiPublicApi(router, () => {
         const idx = this.apiExtensions.findIndex(
@@ -149,14 +151,26 @@ export default class RequestHandler {
   }
 
   requestIsAuthenticated(req: express.Request): boolean {
-    const authorizationHeader = req.get(
-      this.settings.authorizationHeaderName ?? "Authorization",
+    // Hash both sides so the compare is constant-time and leaks no length.
+    const digest = (v: string) => createHash("sha256").update(v).digest();
+    return timingSafeEqual(
+      digest(req.get(this.settings.authorizationHeaderName ?? "Authorization") ?? ""),
+      digest(`Bearer ${this.settings.apiKey}`),
     );
-    if (authorizationHeader === `Bearer ${this.settings.apiKey}`) {
-      return true;
-    }
+  }
 
-    return false;
+  // shortcut: in-memory per-IP counter, reset on plugin reload; enough for a localhost API.
+  private authFailures = new Map<string, { count: number; until: number }>();
+  private static readonly AUTH_MAX_FAILURES = 10;
+  private static readonly AUTH_WINDOW_MS = 60_000;
+
+  /** Runs an async handler so a throw reaches the error handler (Express 4 drops rejections). */
+  private wrap(
+    fn: (req: express.Request, res: express.Response, next: express.NextFunction) => unknown,
+  ): express.RequestHandler {
+    return (req, res, next) => {
+      Promise.resolve(fn.call(this, req, res, next)).catch(next);
+    };
   }
 
   async authenticationMiddleware(
@@ -170,17 +184,36 @@ export default class RequestHandler {
       "/openapi.yaml",
     ];
 
-    if (
-      !authenticationExemptRoutes.includes(req.path) &&
-      !this.requestIsAuthenticated(req)
-    ) {
-      this.returnCannedResponse(res, {
-        errorCode: ErrorCode.ApiKeyAuthorizationRequired,
-      });
+    if (authenticationExemptRoutes.includes(req.path)) {
+      next();
       return;
     }
 
-    next();
+    const client = req.ip ?? req.socket.remoteAddress ?? "unknown";
+    const now = Date.now();
+    let failures = this.authFailures.get(client);
+    if (failures && failures.until <= now) {
+      this.authFailures.delete(client);
+      failures = undefined;
+    }
+    if (this.requestIsAuthenticated(req)) {
+      next();
+      return;
+    }
+    // Throttle guesses only: the right key always gets through, so a local process cannot lock the owner out.
+    if (failures && failures.count >= RequestHandler.AUTH_MAX_FAILURES) {
+      res.status(429).json({ message: "Too many failed authentication attempts", errorCode: 42900 });
+      return;
+    }
+
+    if (this.authFailures.size > 1000) this.authFailures.clear();
+    this.authFailures.set(client, {
+      count: (failures?.count ?? 0) + 1,
+      until: failures?.until ?? now + RequestHandler.AUTH_WINDOW_MS,
+    });
+    this.returnCannedResponse(res, {
+      errorCode: ErrorCode.ApiKeyAuthorizationRequired,
+    });
   }
 
   private async checkSecurityFilter(
@@ -932,6 +965,10 @@ export default class RequestHandler {
     ) => void,
   ): void {
     const path = file.path;
+    if (vaultPathProblem(path, this.app.vault.configDir)) {
+      res.status(403).json({ message: "Access denied", errorCode: SecurityErrorCode.AccessDenied });
+      return;
+    }
     res.set("Content-Location", encodeURI(path));
 
     return handler(path, req, res);
@@ -1480,6 +1517,8 @@ export default class RequestHandler {
   }
 
   setupRouter() {
+    // Case-sensitive so /VAULT/ cannot reach a /vault/ handler past the path guard and filter.
+    this.api.set("case sensitive routing", true);
     // Access log middleware — logs ALL requests in Combined Log Format
     if (this.auditLogger) {
       const auditLogger = this.auditLogger;
@@ -1511,7 +1550,9 @@ export default class RequestHandler {
     });
     this.api.use(responseTime());
     this.api.use(cors());
-    this.api.use(this.authenticationMiddleware.bind(this));
+    this.api.use(this.wrap(this.authenticationMiddleware));
+    // Always on, filter or not: no traversal, no config dir (plugin data.json, access-rules.conf).
+    this.api.use(createPathGuard(() => this.app.vault.configDir));
     // Security filter middleware — after auth, before body parsers
     if (this.securityFilterMiddleware) {
       this.api.use(this.securityFilterMiddleware);
@@ -1550,47 +1591,47 @@ export default class RequestHandler {
 
     this.api
       .route("/active/")
-      .get(this.activeFileGet.bind(this))
-      .put(this.activeFilePut.bind(this))
-      .patch(this.activeFilePatch.bind(this))
-      .post(this.activeFilePost.bind(this))
-      .delete(this.activeFileDelete.bind(this));
+      .get(this.wrap(this.activeFileGet))
+      .put(this.wrap(this.activeFilePut))
+      .patch(this.wrap(this.activeFilePatch))
+      .post(this.wrap(this.activeFilePost))
+      .delete(this.wrap(this.activeFileDelete));
 
     this.api
       .route("/vault/*")
-      .get(this.vaultGet.bind(this))
-      .put(this.vaultPut.bind(this))
-      .patch(this.vaultPatch.bind(this))
-      .post(this.vaultPost.bind(this))
-      .delete(this.vaultDelete.bind(this));
+      .get(this.wrap(this.vaultGet))
+      .put(this.wrap(this.vaultPut))
+      .patch(this.wrap(this.vaultPatch))
+      .post(this.wrap(this.vaultPost))
+      .delete(this.wrap(this.vaultDelete));
 
     this.api
       .route("/periodic/:period/")
-      .get(this.periodicGet.bind(this))
-      .put(this.periodicPut.bind(this))
-      .patch(this.periodicPatch.bind(this))
-      .post(this.periodicPost.bind(this))
-      .delete(this.periodicDelete.bind(this));
+      .get(this.wrap(this.periodicGet))
+      .put(this.wrap(this.periodicPut))
+      .patch(this.wrap(this.periodicPatch))
+      .post(this.wrap(this.periodicPost))
+      .delete(this.wrap(this.periodicDelete));
     this.api
       .route("/periodic/:period/:year/:month/:day/")
-      .get(this.periodicGet.bind(this))
-      .put(this.periodicPut.bind(this))
-      .patch(this.periodicPatch.bind(this))
-      .post(this.periodicPost.bind(this))
-      .delete(this.periodicDelete.bind(this));
+      .get(this.wrap(this.periodicGet))
+      .put(this.wrap(this.periodicPut))
+      .patch(this.wrap(this.periodicPatch))
+      .post(this.wrap(this.periodicPost))
+      .delete(this.wrap(this.periodicDelete));
 
-    this.api.route("/tags/").get(this.tagsGet.bind(this));
-    this.api.route("/commands/").get(this.commandGet.bind(this));
-    this.api.route("/commands/:commandId/").post(this.commandPost.bind(this));
+    this.api.route("/tags/").get(this.wrap(this.tagsGet));
+    this.api.route("/commands/").get(this.wrap(this.commandGet));
+    this.api.route("/commands/:commandId/").post(this.wrap(this.commandPost));
 
-    this.api.route("/search/").post(this.searchQueryPost.bind(this));
-    this.api.route("/search/simple/").post(this.searchSimplePost.bind(this));
+    this.api.route("/search/").post(this.wrap(this.searchQueryPost));
+    this.api.route("/search/simple/").post(this.wrap(this.searchSimplePost));
 
-    this.api.route("/open/*").post(this.openPost.bind(this));
+    this.api.route("/open/*").post(this.wrap(this.openPost));
 
-    this.api.get(`/${CERT_NAME}`, this.certificateGet.bind(this));
-    this.api.get("/openapi.yaml", this.openapiYamlGet.bind(this));
-    this.api.get("/", this.root.bind(this));
+    this.api.get(`/${CERT_NAME}`, this.wrap(this.certificateGet));
+    this.api.get("/openapi.yaml", this.wrap(this.openapiYamlGet));
+    this.api.get("/", this.wrap(this.root));
 
     this.api.use(this.apiExtensionRouter);
 

@@ -70,6 +70,7 @@ export class Vault {
   _markdownFiles: TFile[] = [];
 
   adapter = new DataAdapter();
+  configDir = ".obsidian";
 
   async read(file: TFile): Promise<string> {
     return this._read;

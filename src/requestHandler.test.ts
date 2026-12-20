@@ -1544,3 +1544,133 @@ describe("requestHandler", () => {
     });
   });
 });
+
+describe("F2 security backports", () => {
+  const API_KEY = "my api key";
+  const auth = `Bearer ${API_KEY}`;
+  const METHODS = ["get", "put", "patch", "post", "delete"] as const;
+
+  let settings: LocalRestApiSettings;
+  let app: App;
+  let handler: RequestHandler;
+  let server: http.Server;
+
+  beforeEach(() => {
+    settings = {
+      apiKey: API_KEY,
+      crypto: { cert: "cert", privateKey: "privateKey", publicKey: "publicKey" },
+      port: 1,
+      insecurePort: 2,
+      enableInsecureServer: false,
+      securityFilterEnabled: false,
+    };
+    app = new App();
+    // @ts-ignore: Ignore missing App properties
+    handler = new RequestHandler(app, new PluginManifest(), settings);
+    handler.setupRouter();
+    server = http.createServer(handler.api);
+  });
+
+  afterEach(() => {
+    server.close();
+  });
+
+  describe("path traversal filter off", () => {
+    for (const method of METHODS) {
+      for (const p of ["/vault/a/../secret.md", "/vault/a/%2e%2e/secret.md", "/vault/..%2Fsecret.md"]) {
+        test(`${method} ${p} -> 400`, async () => {
+          await request(server)[method](p).set("Authorization", auth).expect(400).expect((r) => expect(r.body.errorCode).toBe(40000));
+        });
+      }
+    }
+    for (const p of ["/VAULT/%2e%2e/secret.md", "/Vault/.obsidian/app.json", "/OPEN/.obsidian/app.json"]) {
+      test(`mixed-case prefix ${p} never reaches a handler`, async () => {
+        const r = await (p.startsWith("/OPEN") ? request(server).post(p) : request(server).get(p)).set("Authorization", auth);
+        expect([400, 403, 404]).toContain(r.status);
+      });
+    }
+    test("a name with two dots is not a traversal", async () => {
+      await request(server).get("/vault/notes..md").set("Authorization", auth).expect(200);
+    });
+  });
+
+  describe("config dir refused", () => {
+    for (const method of METHODS) {
+      for (const p of ["/vault/.obsidian/app.json", "/vault/.obsidian", "/vault//.obsidian/x", "/vault/./.obsidian/app.json", "/vault/.OBSIDIAN/app.json", "/vault/%2Eobsidian/app.json", "/vault/.obsidian./app.json", "/vault/.obsidian%20/app.json", "/open/.obsidian/app.json"]) {
+        test(`${method} ${p} -> 403`, async () => {
+          if (p.startsWith("/open/") && method !== "post") return;
+          await request(server)[method](p).set("Authorization", auth).expect(403);
+        });
+      }
+    }
+  });
+
+  describe("plugin config refused", () => {
+    for (const filterOn of [false, true]) {
+      for (const file of ["data.json", "access-rules.conf"]) {
+        for (const method of METHODS) {
+          test(`filter ${filterOn ? "on" : "off"} ${method} ${file} -> 403`, async () => {
+            settings.securityFilterEnabled = filterOn;
+            await request(server)
+              [method](`/vault/.obsidian/plugins/local-rest-api-ng/${file}`)
+              .set("Authorization", auth)
+              .expect(403);
+          });
+        }
+      }
+    }
+  });
+
+  describe("path spelling agreement", () => {
+    test("a backslash in a vault path is refused", async () => {
+      await request(server).get("/vault/Private%5Csecret.md").set("Authorization", auth).expect(400);
+    });
+    test("extension routes are case-sensitive too", async () => {
+      handler.registerApiExtension(new PluginManifest()).addRoute("/vault/ext-probe").get((req, res) => {
+        res.status(200).send("reached");
+      });
+      await request(server).get("/vault/ext-probe").set("Authorization", auth);
+      const r = await request(server).get("/VAULT/ext-probe").set("Authorization", auth);
+      expect(r.status).toBe(404);
+    });
+  });
+
+  describe("config dir refused via active file", () => {
+    test("/active/ refuses an active file inside the config dir", async () => {
+      const file = new TFile();
+      file.path = ".obsidian/plugins/local-rest-api-ng/data.json";
+      app.workspace.getActiveFile = () => file;
+      await request(server).get("/active/").set("Authorization", auth).expect(403);
+    });
+  });
+
+  describe("auth throttle", () => {
+    test("wrong credentials are throttled with 429", async () => {
+      for (let i = 0; i < 10; i++) {
+        await request(server).get("/vault/").set("Authorization", "Bearer nope").expect(401);
+      }
+      await request(server).get("/vault/").set("Authorization", "Bearer nope").expect(429);
+    });
+    test("a throttled client with the right key is not locked out", async () => {
+      for (let i = 0; i < 11; i++) {
+        await request(server).get("/vault/").set("Authorization", "Bearer nope");
+      }
+      await request(server).get("/vault/").set("Authorization", auth).expect(200);
+    });
+    test("a few wrong tries do not lock out the right key", async () => {
+      for (let i = 0; i < 3; i++) {
+        await request(server).get("/vault/").set("Authorization", "Bearer nope").expect(401);
+      }
+      await request(server).get("/vault/").set("Authorization", auth).expect(200);
+    });
+  });
+
+  describe("handler error 500", () => {
+    test("a throwing handler returns 500", async () => {
+      app.vault.adapter.exists = async () => {
+        throw new Error("boom");
+      };
+      await request(server).get("/vault/x.md").set("Authorization", auth).timeout(3000).expect(500);
+    });
+  });
+});
