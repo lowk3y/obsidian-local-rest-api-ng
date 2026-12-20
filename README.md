@@ -1,6 +1,6 @@
 # Local REST API NG
 
-This is a fork of [coddingtonbear's Obsidian Local REST API](https://github.com/coddingtonbear/obsidian-local-rest-api) with a security layer added. You choose which notes the API may reach. Notes outside your rules are refused or left out everywhere: the REST API, the MCP server and the event streams.
+This is a fork of [coddingtonbear's Obsidian Local REST API](https://github.com/coddingtonbear/obsidian-local-rest-api) with a security layer added. Version 2.0.0 is based on upstream 5.6.0; the fork keeps its own version numbers, and SYNC.md names the upstream release it was last synced with. You choose which notes the API may reach. Notes outside your rules are refused or left out everywhere: the REST API, the MCP server and the event streams.
 
 Pick it if you want to give an AI agent or a script access to your vault while keeping private notes private. A plain text rules file and two tags decide what is reachable. A read-only switch refuses every write, and an audit log records requests and refusals. See [Security filtering](#security-filtering).
 
