@@ -1408,6 +1408,8 @@ export class McpHandler {
       async ({ path, as }: { path: string; as?: BinaryReadMode }) => {
         const mode: BinaryReadMode = as ?? "auto";
         const normalized = this.normalizedFilePath(path);
+        // Before any stat, so a denied file's size never shows.
+        await this.ops.guard.check("read", [normalized, "GET"]);
         if (mode === "link") {
           if (!this.signedUrlsEnabled) {
             throw new Error(`Cannot return a link: ${SIGNED_URLS_DISABLED_HINT}`);
@@ -1905,7 +1907,7 @@ export class McpHandler {
 
     this.tool(
       "command_execute",
-      dedent`Execute an Obsidian command by its ID. Use command_list to discover available command IDs. Throws if the command ID does not exist. Fails with "Access denied" while read-only mode is on.`,
+      dedent`Execute an Obsidian command by its ID. Use command_list to discover available command IDs. Throws if the command ID does not exist. Fails with "Access denied" while read-only mode is on, or while security filtering is on and allowCommands is off.`,
       { commandId: z.string().describe("The command ID to execute (e.g. 'editor:toggle-bold')") },
       // Command effects are arbitrary and unpredictable (any registered Obsidian command), so
       // this is annotated conservatively as destructive and non-idempotent rather than assumed safe.
@@ -1918,14 +1920,14 @@ export class McpHandler {
 
     this.tool(
       "open_file",
-      dedent`Open a file in the Obsidian UI. If the file does not exist, Obsidian will create a new document at that path. Set newLeaf to true to open in a new pane rather than the current one. Fails with "Access denied" while read-only mode is on.`,
+      dedent`Open a file in the Obsidian UI. If the file does not exist, Obsidian will create a new document at that path. Set newLeaf to true to open in a new pane rather than the current one. Fails with "Access denied" while read-only mode is on or when the access rules deny reading the path.`,
       {
         path: z.string().describe(VAULT_PATH_DESCRIPTION),
         newLeaf: z.boolean().optional().describe("Open in a new leaf/pane (default: false)"),
       },
       { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       async ({ path, newLeaf }: { path: string; newLeaf?: boolean }) => {
-        this.ops.openVaultFile(this.vaultPath(path), newLeaf);
+        await this.ops.openVaultFile(this.vaultPath(path), newLeaf);
         return this.text({ message: "OK" });
       },
     );

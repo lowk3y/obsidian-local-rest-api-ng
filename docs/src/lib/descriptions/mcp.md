@@ -56,7 +56,7 @@ Requests with an unrecognized `MCP-Protocol-Version` value are rejected with `40
 
 ### Security filtering
 
-With security filtering on, every tool goes through the same access rules as the REST API. A tool asked for a denied note fails with `Access denied`. `vault_list`, `search_query`, `search_simple` and `tag_list` leave denied notes out, and a note's links and backlinks list only allowed notes. With read-only mode on, every tool that writes, runs a command or opens a file fails with `Access denied`. Tools, resources and prompts that other plugins add are only accepted when `allowUnfilteredExtensions` is on.
+With security filtering on, every tool goes through the same access rules as the REST API. A tool asked for a denied note fails with `Access denied`. `vault_list`, `search_query`, `search_simple` and `tag_list` leave denied notes out, and a note's links and backlinks list only allowed notes. With read-only mode on, every tool that writes, runs a command or opens a file fails with `Access denied`. `open_file` also fails for a path the rules deny reading, and `command_execute` fails unless `allowCommands` is on. Tools, resources and prompts that other plugins add are only accepted when `allowUnfilteredExtensions` is on.
 
 ### Binary files
 

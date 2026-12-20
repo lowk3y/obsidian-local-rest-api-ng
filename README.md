@@ -242,6 +242,8 @@ The plugin writes two logs to `logs/` in its folder:
 - `access.log` records every request in Combined Log Format. Signed URL parameters are redacted.
 - `error.log` records every denial with the door (`rest` or `mcp`), the operation, the method and the path. It also records each note dropped from a listing, search or tag list, every event subscription, and rules file errors.
 
+Each log is capped at 5 MB. A full log is renamed to `access.log.1` or `error.log.1`, replacing the older copy, and a new one is started. **Clear logs** removes the copies too.
+
 ### Extensions are off by default
 
 Other plugins can extend this one with routes, MCP tools, resources and prompts, events, sub-resources under a note, and state. Their code runs inside Obsidian with full access to the vault, so the access rules cannot apply to what they serve. While **Allow unfiltered extensions** (`allowUnfilteredExtensions`) is off, any attempt to register one is refused. Turn it on only for extensions you trust. The change applies when those plugins next load.
@@ -251,6 +253,9 @@ Other plugins can extend this one with routes, MCP tools, resources and prompts,
 - A denied note answers `403` with error code `40300`. MCP tools fail with `Access denied`.
 - Denied notes never appear in directory listings, search results, the tag list, the links and backlinks of other notes, or event payloads. A folder that holds only denied notes is hidden too.
 - The `/active/` routes and `active_file_get_path` refuse when the open note is denied.
+- `POST /open/{path}` and `open_file` refuse a path the rules deny reading.
+- A path is judged both as given and where it lands through symlinks, and both must be allowed. A path that lands outside the vault answers `400` with error code `40021`. Listings, search and the tag list leave out a symlink to a denied note.
+- Running a command needs **Allow commands** (`allowCommands`), which is off by default. A command can read or change any note, and the access rules cannot judge what it does. While it is off, `POST /commands/{commandId}/` answers `403` with error code `40300` and `command_execute` fails with `Access denied`. Listing commands still works. The setting applies while filtering is on. Read-only mode refuses commands either way.
 - `MOVE` and `COPY` are judged at both ends: reading (and for a move, deleting) the source, and writing the destination. Overwriting an existing destination also needs `DELETE` there.
 - Signed download and upload links can only be minted for paths the rules allow, and are checked again when used.
 - Event streams send nothing about a denied note, including either side of a rename.

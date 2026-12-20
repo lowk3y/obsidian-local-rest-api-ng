@@ -3,6 +3,9 @@ import type { DataAdapter } from "obsidian";
 /** Most log writes waiting at once; past it, access lines go first. */
 export const MaxPendingLogWrites = 1000;
 
+/** Largest a log file grows before it is rotated to `<name>.1`. */
+export const MaxLogFileBytes = 5 * 1024 * 1024;
+
 type LogJob = { kind: "access" | "error" | "control"; run: () => Promise<void>; skip: () => void };
 
 /**
@@ -34,7 +37,7 @@ export class AuditLogger {
   private errorLogPath: string | null = null;
   private adapter: DataAdapter | null = null;
 
-  constructor(adapter: DataAdapter, pluginDir: string) {
+  constructor(adapter: DataAdapter, pluginDir: string, private readonly maxLogBytes = MaxLogFileBytes) {
     this.adapter = adapter;
     this.accessLogPath = `${pluginDir}/logs/access.log`;
     this.errorLogPath = `${pluginDir}/logs/error.log`;
@@ -119,11 +122,16 @@ export class AuditLogger {
 
   private async writeLine(logPath: string, line: string): Promise<void> {
     const adapter = this.adapter;
-    if (await adapter.exists(logPath)) {
+    const size = (await adapter.stat(logPath))?.size;
+    if (size !== undefined && size + Buffer.byteLength(line) <= this.maxLogBytes) {
       await adapter.append(logPath, line);
-    } else {
-      await adapter.write(logPath, line);
+      return;
     }
+    if (size !== undefined) {
+      if (await adapter.exists(`${logPath}.1`)) await adapter.remove(`${logPath}.1`);
+      await adapter.rename(logPath, `${logPath}.1`);
+    }
+    await adapter.write(logPath, line);
   }
 
   /**
@@ -219,20 +227,17 @@ export class AuditLogger {
   }
 
   /**
-   * Clear both log files.
+   * Clear both log files and their rotated copies.
    */
   async clearLogs(): Promise<void> {
     await this.enqueue("control", () => this.clearNow());
   }
 
   private async clearNow(): Promise<void> {
-    if (this.accessLogPath && this.adapter) {
-      const exists = await this.adapter.exists(this.accessLogPath);
-      if (exists) await this.adapter.write(this.accessLogPath, "");
-    }
-    if (this.errorLogPath && this.adapter) {
-      const exists = await this.adapter.exists(this.errorLogPath);
-      if (exists) await this.adapter.write(this.errorLogPath, "");
+    for (const logPath of [this.accessLogPath, this.errorLogPath]) {
+      if (!logPath || !this.adapter) continue;
+      if (await this.adapter.exists(logPath)) await this.adapter.write(logPath, "");
+      if (await this.adapter.exists(`${logPath}.1`)) await this.adapter.remove(`${logPath}.1`);
     }
   }
 }

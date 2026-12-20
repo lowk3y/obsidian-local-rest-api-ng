@@ -21,5 +21,7 @@ This build is Local REST API NG, a fork that filters vault access through rules 
 
 - A denied path answers `403` with `errorCode` `40300` whether or not a note exists there, so a `403` does not reveal which denied notes exist.
 - With read-only mode on, every write answers `403` with `errorCode` `40301`, whether or not filtering is on.
+- With filtering on, running a command answers `403` with `errorCode` `40300` unless `allowCommands` is on. Listing commands is always allowed.
+- A path is judged both as given and where it lands through symlinks, and both must be allowed. A path that lands outside the vault answers `400` with `errorCode` `40021`.
 - Directory listings, search results, the tag list, links, backlinks and event streams leave denied notes out.
 - Routes, MCP tools, events and state from other plugins are refused unless `allowUnfilteredExtensions` is on, because the access rules cannot apply to them.

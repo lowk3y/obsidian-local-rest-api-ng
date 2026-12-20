@@ -3,22 +3,11 @@ import type { App } from "obsidian";
 import { FilterEngine } from "../filters/filter-engine";
 import type { FilterDecision, FilterMode, HttpMethod } from "../filters/types";
 import type { AuditLogger } from "../audit/audit-logger";
+import { onDiskAccessFor, PATH_ESCAPES_VAULT_MESSAGE, PathTraversalError, vaultPathResolver } from "../vaultPath";
 
-export const SECURITY_FILTER_DEFAULTS: {
-  securityFilterEnabled: boolean;
-  defaultPolicy: FilterMode;
-  readOnlyMode: boolean;
-  globalAllowTag: string;
-  globalDenyTag: string;
-  allowUnfilteredExtensions: boolean;
-} = {
-  securityFilterEnabled: true,
-  defaultPolicy: "deny",
-  readOnlyMode: false,
-  globalAllowTag: "#ai-allow",
-  globalDenyTag: "#ai-deny",
-  allowUnfilteredExtensions: false,
-};
+import { SECURITY_FILTER_DEFAULTS } from "./defaults";
+
+export { SECURITY_FILTER_DEFAULTS };
 
 export enum SecurityErrorCode {
   AccessDenied = 40300,
@@ -54,7 +43,7 @@ export class VaultGuard {
   audit: AuditLogger | null = null;
 
   constructor(
-    app: App,
+    private readonly app: App,
     private readonly settings: SecuritySettings,
   ) {
     this.engine = new FilterEngine(app);
@@ -72,8 +61,13 @@ export class VaultGuard {
       if (method !== "GET") this.assertWritable(op, path, method);
     }
     if (!this.enabled) return;
+    const landsAt = this.resolver();
     for (const [path, method] of accesses) {
-      const decision = await this.judge(path, method);
+      const decision = await this.judge(path, method, landsAt);
+      if (decision === null) {
+        this.log(op, path, method, "path landing outside the vault", 400);
+        throw new PathTraversalError(`Path ${PATH_ESCAPES_VAULT_MESSAGE}.`);
+      }
       if (!decision.allowed) {
         this.deny(op, path, method, `${decision.filterType ?? "default policy"}: ${decision.reason}`, SecurityErrorCode.AccessDenied);
       }
@@ -87,10 +81,18 @@ export class VaultGuard {
     }
   }
 
+  /** A command's effects are outside the file rules, so running one needs its own setting. */
+  assertCommandAllowed(commandId: string): void {
+    this.assertWritable("command", commandId);
+    if (this.enabled && !(this.settings.allowCommands ?? SECURITY_FILTER_DEFAULTS.allowCommands)) {
+      this.deny("command", commandId, "POST", "allowCommands off", SecurityErrorCode.AccessDenied);
+    }
+  }
+
   /** The items whose path may be read. One audit line names what was dropped. */
   async readable<T>(op: string, items: T[], pathOf: (item: T) => string): Promise<T[]> {
     if (!this.enabled) return items;
-    const allowed = await Promise.all(items.map(async (item) => (await this.judge(pathOf(item), "GET")).allowed));
+    const allowed = await this.mayRead(items.map(pathOf));
     const dropped = items.filter((_, i) => !allowed[i]).map(pathOf);
     if (dropped.length > 0) {
       this.audit?.logError({
@@ -108,7 +110,7 @@ export class VaultGuard {
    *  payloads, where a line per item would drown the log. */
   async allowedPaths(paths: string[]): Promise<string[]> {
     if (!this.enabled) return paths;
-    const allowed = await Promise.all(paths.map(async (p) => (await this.judge(p, "GET")).allowed));
+    const allowed = await this.mayRead(paths);
     return paths.filter((_, i) => allowed[i]);
   }
 
@@ -128,8 +130,27 @@ export class VaultGuard {
     this.audit?.logError({ level: "info", message: `${message}, door: ${this.door()}` });
   }
 
+  private mayRead(paths: string[]): Promise<boolean[]> {
+    const landsAt = this.resolver();
+    return Promise.all(paths.map(async (p) => (await this.judge(p, "GET", landsAt))?.allowed ?? false));
+  }
+
+  private resolver(): (path: string) => string | null {
+    const onDisk = onDiskAccessFor(this.app.vault.adapter);
+    return onDisk ? vaultPathResolver(onDisk) : (path) => path;
+  }
+
+  /** The decision for a path and for where it lands through symlinks: both must
+   *  allow it. Null when it lands outside the vault. */
+  private async judge(path: string, method: HttpMethod, landsAt: (path: string) => string | null): Promise<FilterDecision | null> {
+    const landed = landsAt(path);
+    if (landed === null) return null;
+    const decision = await this.evaluate(path, method);
+    return !decision.allowed || landed === path ? decision : this.evaluate(landed, method);
+  }
+
   // Fail closed: a rule that throws denies.
-  private async judge(path: string, method: HttpMethod): Promise<FilterDecision> {
+  private async evaluate(path: string, method: HttpMethod): Promise<FilterDecision> {
     const s = this.settings;
     try {
       return await this.engine.evaluateFile(
@@ -151,13 +172,17 @@ export class VaultGuard {
   }
 
   private deny(op: string, path: string, method: HttpMethod, reason: string, code: SecurityErrorCode): never {
+    this.log(op, path, method, reason, 403);
+    throw new AccessDeniedError(code, path);
+  }
+
+  private log(op: string, path: string, method: HttpMethod, reason: string, statusCode: number): void {
     this.audit?.logError({
       level: "warn",
       message: `access denied by ${reason}, door: ${this.door()}, op: ${op}`,
       method,
       path,
-      statusCode: 403,
+      statusCode,
     });
-    throw new AccessDeniedError(code, path);
   }
 }

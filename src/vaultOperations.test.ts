@@ -856,11 +856,11 @@ describe("openVaultFile", () => {
   // internally instead of being left for an unhandled-rejection handler that
   // doesn't exist -- a regression here would not fail loudly, just silently
   // reintroduce an unhandled rejection.
-  test("opens the given path without awaiting completion", () => {
+  test("opens the given path without awaiting completion", async () => {
     const { app, ops } = setup("content\n");
     const openLinkText = jest.spyOn(app.workspace, "openLinkText").mockResolvedValue();
 
-    ops.openVaultFile(MD_PATH, true);
+    await ops.openVaultFile(MD_PATH, true);
 
     expect(openLinkText).toHaveBeenCalledWith(MD_PATH, "/", true);
   });

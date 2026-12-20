@@ -1265,7 +1265,7 @@ export class VaultOperations {
   }
 
   executeCommand(commandId: string): void {
-    this.guard.assertWritable("command", commandId);
+    this.guard.assertCommandAllowed(commandId);
     const cmd = this.app.commands.commands[commandId];
     if (!cmd) {
       throw new CommandNotFoundError(`Command not found: ${commandId}`);
@@ -1273,9 +1273,14 @@ export class VaultOperations {
     this.app.commands.executeCommandById(commandId);
   }
 
-  openVaultFile(filePath: string, newLeaf = false): void {
+  // Path and read-only refusals throw synchronously; the rules decide in the promise.
+  openVaultFile(filePath: string, newLeaf = false): Promise<void> {
     this.assertContained(filePath);
     this.guard.assertWritable("open", filePath);
+    return this.guard.check("open", [filePath, "GET"]).then(() => this.openLinkText(filePath, newLeaf));
+  }
+
+  private openLinkText(filePath: string, newLeaf: boolean): void {
     // Intentionally fire-and-forget: the caller (POST /open/) has already
     // responded by the time this settles, since a client asking Obsidian to
     // focus a file has no reason to wait on that UI action finishing. The

@@ -92,9 +92,9 @@ export const CONFIG_DIR_ACCESS_MESSAGE =
  *
  *  What this does not do is resolve symlinks: a vault-relative path that stays
  *  inside the vault textually can still point outside it through a symlinked
- *  folder. The config-dir check below does consult the disk, but containment
- *  does not: a symlink inside the vault that leads out of it is something the
- *  vault's owner put there. */
+ *  folder. The config-dir check below does consult the disk; containment here
+ *  does not. The access rules resolve symlinks separately, through
+ *  {@link vaultPathResolver}, and refuse a path that lands outside the vault. */
 export function vaultPathIsContained(candidate: string): boolean {
   if (candidate.includes("\0") || candidate.includes(":")) return false;
   const normalized = foldForResolution(candidate);
@@ -315,6 +315,29 @@ export function configDirMatcher(
   };
 }
 
+/** For the access rules: a function giving the vault-relative path a candidate
+ *  really lands on, following symlinks, or null when it lands outside the vault
+ *  or the disk cannot say. A path that does not exist yet lands through its
+ *  nearest existing parent. A vault root the disk cannot resolve also gives
+ *  null, so the guard refuses. Make one per operation: it memoises. */
+export function vaultPathResolver(onDisk: OnDiskAccess): (candidate: string) => string | null {
+  const memoised = memoisingOnDisk(onDisk);
+  return (candidate) => {
+    if (!vaultPathIsContained(candidate)) return null;
+    try {
+      const root = onDiskLocation([], memoised);
+      const landed = onDiskLocation(vaultRelativeSegments(candidate), memoised);
+      if (root === undefined || landed === undefined) return null;
+      const relative = path.relative(root, landed);
+      if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) return null;
+      return relative.split(path.sep).join("/");
+    } catch (error) {
+      if (error instanceof UnfinishedWalkError) return null;
+      throw error;
+    }
+  };
+}
+
 /** Whether the running config dir is something the guard can protect: a
  *  folder name inside the vault. Obsidian only ever supplies that, but if
  *  anything else arrived -- "..", an absolute path, the vault root itself --
@@ -349,14 +372,14 @@ function sameOrBeneath(
 /** An {@link OnDiskAccess} that remembers every answer, misses included, for
  *  as long as it lives. */
 function memoisingOnDisk(onDisk: OnDiskAccess): OnDiskAccess {
-  const answers = new Map<string, string | Error>();
+  const answers = new Map<string, string | { failure: unknown }>();
   return {
     basePath: onDisk.basePath,
     readlink: onDisk.readlink,
     realpath: (absolutePath) => {
       const remembered = answers.get(absolutePath);
       if (remembered !== undefined) {
-        if (remembered instanceof Error) throw remembered;
+        if (typeof remembered !== "string") throw remembered.failure;
         return remembered;
       }
       try {
@@ -365,10 +388,10 @@ function memoisingOnDisk(onDisk: OnDiskAccess): OnDiskAccess {
         return answer;
       } catch (error) {
         // The error itself is remembered, code and all, so a later caller
-        // classifies the failure exactly as the first one did.
-        const failure = error instanceof Error ? error : new Error(String(error));
-        answers.set(absolutePath, failure);
-        throw failure;
+        // classifies the failure exactly as the first one did. It is kept as
+        // thrown: an fs error from another realm fails instanceof Error.
+        answers.set(absolutePath, { failure: error });
+        throw error;
       }
     },
   };

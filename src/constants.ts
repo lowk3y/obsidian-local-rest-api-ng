@@ -1,5 +1,5 @@
 import { ErrorCode, LocalRestApiSettings } from "./types";
-import { SECURITY_FILTER_DEFAULTS } from "./security/vaultGuard";
+import { SECURITY_FILTER_DEFAULTS } from "./security/defaults";
 
 export const CERT_NAME = "obsidian-local-rest-api.crt";
 

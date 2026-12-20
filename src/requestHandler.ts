@@ -2752,7 +2752,7 @@ export default class RequestHandler {
       parseBooleans: true,
     }).query;
     const newLeaf = Boolean(query.newLeaf);
-    this.operations.openVaultFile(filePath, newLeaf);
+    await this.operations.openVaultFile(filePath, newLeaf);
     res.json();
   }
 

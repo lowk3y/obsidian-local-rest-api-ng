@@ -115,6 +115,8 @@ export interface LocalRestApiSettings {
   globalDenyTag?: string;
   /** Let other plugins add routes, MCP tools and events; they bypass the access rules. */
   allowUnfilteredExtensions?: boolean;
+  /** Let the API run Obsidian commands; their effects are outside the access rules. */
+  allowCommands?: boolean;
 }
 
 declare module "obsidian" {

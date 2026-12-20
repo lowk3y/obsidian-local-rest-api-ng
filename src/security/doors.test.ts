@@ -98,6 +98,7 @@ function memoryAudit(): { logger: AuditLogger; text: () => Promise<string> } {
   const files: Record<string, string> = {};
   const adapter = {
     exists: async (p: string) => p in files,
+    stat: async (p: string) => (p in files ? { size: files[p].length } : null),
     mkdir: async () => undefined,
     write: async (p: string, d: string) => void (files[p] = d),
     append: async (p: string, d: string) => void (files[p] += d),
@@ -573,7 +574,7 @@ const DOORS: Record<string, Door> = {
   },
   "get /tags/": { guarded: "sweep reaches every door", call: rest((s) => s.get("/tags/"), 200) },
   "get /commands/": { exempt: "command names only, no vault data", call: rest((s) => s.get("/commands/"), 200) },
-  "post /commands/:commandId/": { guarded: "read-only all verbs", call: rest((s) => s.post("/commands/cmd/"), 204) },
+  "post /commands/:commandId/": { guarded: "commands need a setting", call: rest((s) => s.post("/commands/cmd/"), 403) },
   "post /search/": {
     guarded: "sweep reaches every door",
     call: many(jsonLogic({ var: "links" }), jsonLogic({ var: "backlinks" }), jsonLogic({ var: "tags" }), jsonLogic({ var: "path" })),
@@ -582,7 +583,7 @@ const DOORS: Record<string, Door> = {
   "_all /events/,/events/:emitter/": { exempt: "lists event names only", call: rest((s) => s.get("/events/"), 400, (r) => "supportedEvents" in r.body) },
   "post /events/:emitter/:event/": { guarded: "events audited", call: rest((s) => s.post("/events/vault/modify/"), 201) },
   "get /events/:emitter/:event/:id/": { guarded: "events filtered", call: event("vault", "modify") },
-  "post /open/*": { guarded: "read-only all verbs", call: rest((s) => s.post(`/open/${ALLOWED}`), 200) },
+  "post /open/*": { guarded: "open file filtered", call: many(rest((s) => s.post(`/open/${ALLOWED}`), 200), rest((s) => s.post(`/open/${DENIED}`), 403)) },
   "get /obsidian-local-rest-api.crt": { exempt: "the server's public certificate", call: rest((s) => s.get("/obsidian-local-rest-api.crt"), 200) },
   "get /openapi.yaml": { exempt: "static API description", call: rest((s) => s.get("/openapi.yaml"), 200, (r) => r.text.includes("openapi:")) },
   "get /openapi.json": { exempt: "static API description", call: rest((s) => s.get("/openapi.json"), 200, (r) => "openapi" in r.body) },
@@ -652,7 +653,7 @@ const DOORS: Record<string, Door> = {
   // MCP tools
   "mcp vault_list": { guarded: "sweep reaches every door", call: many(mcp("vault_list", {}), mcp("vault_list", { path: "Private" })) },
   "mcp vault_read": { guarded: "mcp read filtered", call: mcp("vault_read", { path: ALLOWED }) },
-  "mcp vault_read_binary": { guarded: "signed urls and extensions filtered", call: mcp("vault_read_binary", { path: ALLOWED }) },
+  "mcp vault_read_binary": { guarded: "binary size leak", call: many(mcp("vault_read_binary", { path: ALLOWED }), mcp("vault_read_binary", { path: DENIED, as: "bytes" }, "refused")) },
   "mcp vault_get_document_map": { guarded: "mcp read filtered", call: mcp("vault_get_document_map", { path: ALLOWED }) },
   "mcp vault_write": { guarded: "mcp read-only", call: mcp("vault_write", { path: OTHER, content: "x" }) },
   "mcp vault_append": { guarded: "mcp read-only", call: mcp("vault_append", { path: OTHER, content: "x" }) },
@@ -674,8 +675,8 @@ const DOORS: Record<string, Door> = {
   "mcp search_simple": { guarded: "sweep reaches every door", call: mcp("search_simple", { query: "shared" }) },
   "mcp tag_list": { guarded: "sweep reaches every door", call: mcp("tag_list", {}) },
   "mcp command_list": { exempt: "command names only", call: mcp("command_list", {}) },
-  "mcp command_execute": { guarded: "mcp read-only", call: mcp("command_execute", { commandId: "cmd" }) },
-  "mcp open_file": { guarded: "mcp read-only", call: mcp("open_file", { path: ALLOWED }) },
+  "mcp command_execute": { guarded: "commands need a setting", call: mcp("command_execute", { commandId: "cmd" }, "refused") },
+  "mcp open_file": { guarded: "open file filtered", call: many(mcp("open_file", { path: ALLOWED }), mcp("open_file", { path: DENIED }, "refused")) },
   "mcp vault_get_download_url": { guarded: "signed urls and extensions filtered", call: mcp("vault_get_download_url", { path: ALLOWED }) },
   "mcp vault_get_upload_url": { guarded: "signed urls and extensions filtered", call: mcp("vault_get_upload_url", { path: OTHER }) },
   "mcp events_get_listener_url": { guarded: "events audited", call: mcp("events_get_listener_url", { emitter: "vault", event: "modify" }) },

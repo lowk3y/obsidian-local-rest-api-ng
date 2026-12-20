@@ -104,6 +104,18 @@ export function securitySettingsPage(plugin: LocalRestApi): SettingDefinitionPag
         },
       },
       {
+        name: "Allow commands",
+        desc: "Let the API run Obsidian commands. Off by default: a command can read or change any note, and the access rules cannot judge what it does. Listing commands is always allowed.",
+        render: (setting) => {
+          setting.addToggle((cb) =>
+            cb.setValue(settings().allowCommands ?? false).onChange(async (value) => {
+              settings().allowCommands = value;
+              await save();
+            }),
+          );
+        },
+      },
+      {
         name: "Allow unfiltered extensions",
         desc: "Let other plugins add routes, MCP tools and events. These bypass the access rules. Applies when the plugins next load.",
         render: (setting) => {

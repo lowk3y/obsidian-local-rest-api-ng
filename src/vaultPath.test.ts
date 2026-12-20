@@ -10,6 +10,7 @@ import {
   MAX_LINK_HOPS,
   MAX_VAULT_PATH_SEGMENTS,
   onDiskAccessFor,
+  vaultPathResolver,
   vaultPathIsContained,
   vaultPathIsInConfigDir,
   type OnDiskAccess,
@@ -718,5 +719,14 @@ describe("folding trailing dots and spaces is linear in the segment length", () 
     expect(vaultPathIsContained("notes. . /a.md")).toBe(true);
     expect(vaultPathIsContained(".. . /outside.md")).toBe(false);
     expect(vaultPathIsInConfigDir(".obsidian. . /x", ".obsidian")).toBe(true);
+  });
+});
+
+describe("resolver fails closed without a vault root", () => {
+  test("a vault folder missing on disk resolves to nothing, so the guard refuses", () => {
+    const missing = `${fs.mkdtempSync(`${require("os").tmpdir()}/nogone-`)}/not-there`;
+    // @ts-ignore: the mock adapter stands in for Obsidian's
+    const onDisk = onDiskAccessFor(new FileSystemAdapter(missing))!;
+    expect(vaultPathResolver(onDisk)("Public/new.md")).toBeNull();
   });
 });

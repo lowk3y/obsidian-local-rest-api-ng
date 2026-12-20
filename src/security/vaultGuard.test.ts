@@ -1,3 +1,6 @@
+import fs from "fs";
+import os from "os";
+import path from "path";
 import http from "http";
 import request from "supertest";
 import { McpServer } from "@modelcontextprotocol/server";
@@ -5,12 +8,14 @@ import { McpServer } from "@modelcontextprotocol/server";
 import RequestHandler from "../requestHandler";
 import { McpHandler } from "../mcpHandler";
 import { VaultOperations } from "../vaultOperations";
-import { AuditLogger } from "../audit/audit-logger";
+import { AuditLogger, MaxLogFileBytes } from "../audit/audit-logger";
 import { parseRulesFile } from "../filters/rules-file";
 import { LocalRestApiSettings } from "../types";
+import { SECURITY_FILTER_DEFAULTS } from "./vaultGuard";
 import {
   App,
   CachedMetadata,
+  FileSystemAdapter,
   Command,
   PluginManifest,
   SearchResult,
@@ -50,6 +55,7 @@ function memoryAudit(): { logger: AuditLogger; lines: () => Promise<string> } {
   let written = "";
   const adapter = {
     exists: async () => written !== "",
+    stat: async () => (written !== "" ? { size: written.length } : null),
     mkdir: async () => undefined,
     // A real write replaces the file, so a lost race shows up as a lost line.
     write: async (_path: string, data: string) => {
@@ -580,6 +586,7 @@ function gatedAdapter() {
   let gated = true;
   const adapter = {
     exists: async (p: string) => p in files,
+    stat: async (p: string) => (p in files ? { size: files[p].length } : null),
     mkdir: async () => undefined,
     write: async (p: string, data: string) => {
       if (gated) await gate;
@@ -617,6 +624,7 @@ describe("audit logger queue", () => {
   test("audit queue bounded: a stuck adapter cannot grow the queue, and denials are never dropped silently", async () => {
     const neverAdapter = {
       exists: async () => false,
+      stat: async () => null,
       mkdir: async () => undefined,
       write: () => new Promise<void>(() => undefined),
       append: () => new Promise<void>(() => undefined),
@@ -668,5 +676,196 @@ describe("audit logger queue", () => {
     await cleared;
     expect(files["plugin/logs/error.log"]).not.toContain("before clear");
     expect(files["plugin/logs/error.log"]).toContain("after clear");
+  });
+
+  test("access log bounded: each log rotates to .1 at its cap", async () => {
+    expect(MaxLogFileBytes).toBe(5 * 1024 * 1024);
+    const files: Record<string, string> = {};
+    const adapter = {
+      exists: async (p: string) => p in files,
+      mkdir: async () => undefined,
+      write: async (p: string, data: string) => {
+        files[p] = data;
+      },
+      append: async (p: string, data: string) => {
+        files[p] += data;
+      },
+      stat: async (p: string) => (p in files ? { type: "file", size: Buffer.byteLength(files[p]) } : null),
+      rename: async (from: string, to: string) => {
+        if (to in files) throw new Error("destination exists");
+        files[to] = files[from];
+        delete files[from];
+      },
+      remove: async (p: string) => {
+        delete files[p];
+      },
+      read: async (p: string) => files[p] ?? "",
+    };
+    // @ts-ignore: a minimal stand-in for DataAdapter
+    const logger = new AuditLogger(adapter, "plugin", 300);
+    for (let i = 0; i < 50; i++) logger.logAccess(access(i));
+    for (let i = 0; i < 20; i++) logger.logError({ level: "warn", message: `denied ${i}` });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(Object.keys(files).sort()).toEqual([
+      "plugin/logs/access.log",
+      "plugin/logs/access.log.1",
+      "plugin/logs/error.log",
+      "plugin/logs/error.log.1",
+    ]);
+    for (const content of Object.values(files)) expect(Buffer.byteLength(content)).toBeLessThanOrEqual(300);
+    expect(files["plugin/logs/access.log"]).toContain("/access/49 ");
+    expect(files["plugin/logs/error.log"]).toContain("denied 19");
+  });
+});
+
+describe("symlinks, commands, opening files and binary reads", () => {
+  const auth = `Bearer ${API_KEY}`;
+  let ctx: ReturnType<typeof setup>;
+
+  function mcpTool(name: string): (args: Record<string, unknown>) => Promise<unknown> {
+    const registerTool = jest.spyOn(McpServer.prototype, "registerTool");
+    // @ts-ignore: buildServer is private
+    ctx.handler.mcpHandler.buildServer();
+    const call = registerTool.mock.calls.find((c: unknown[]) => c[0] === name);
+    if (!call) throw new Error(`Tool "${name}" was not registered`);
+    return call[2];
+  }
+
+  afterEach(() => {
+    ctx.server.close();
+    ctx.handler.dispose();
+    jest.restoreAllMocks();
+    _prepareSimpleSearchMock.behavior = null;
+  });
+
+  describe("on a real vault directory", () => {
+    let root: string;
+    let vault: string;
+    beforeEach(() => {
+      root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "guard-")));
+      vault = path.join(root, "vault");
+      fs.mkdirSync(path.join(vault, "Public"), { recursive: true });
+      fs.mkdirSync(path.join(vault, "Private"));
+      fs.mkdirSync(path.join(root, "outside"));
+      fs.writeFileSync(path.join(vault, "Public", "a.md"), "a");
+      fs.writeFileSync(path.join(vault, "Private", "secret.md"), "s");
+      fs.writeFileSync(path.join(root, "outside", "x.md"), "x");
+      fs.symlinkSync(path.join("..", "Private"), path.join(vault, "Public", "link"), "dir");
+      fs.symlinkSync(path.join(vault, "Private", "secret.md"), path.join(vault, "Public", "alias.md"));
+      fs.symlinkSync(path.join(root, "outside"), path.join(vault, "Public", "out"), "dir");
+      ctx = setup(securitySettings());
+      ctx.app.vault.adapter = new FileSystemAdapter(vault);
+    });
+    afterEach(() => {
+      fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    test("symlink resolved path: a link from an allowed folder is judged where it lands", async () => {
+      const { server } = ctx;
+      for (const target of ["Public/link/secret.md", "Public/alias.md"]) {
+        const res = await request(server).get(`/vault/${target}`).set("Authorization", auth);
+        expect([target, res.status, res.body.errorCode]).toEqual([target, 403, ACCESS_DENIED]);
+      }
+      // Nothing exists at the new path, so it is judged through its parent.
+      ctx.app.vault.adapter._statForPath = "";
+      const write = await request(server)
+        .put("/vault/Public/link/new.md")
+        .set("Authorization", auth)
+        .set("Content-Type", "text/markdown")
+        .send("x");
+      expect([write.status, write.body.errorCode]).toEqual([403, ACCESS_DENIED]);
+      ctx.app.vault.adapter._statForPath = undefined;
+      const out = await request(server).get("/vault/Public/out/x.md").set("Authorization", auth);
+      expect([out.status, out.body.errorCode]).toEqual([400, 40021]);
+      await request(server).get("/vault/Public/a.md").set("Authorization", auth).expect(200);
+      expectUntouched(ctx.app);
+    });
+
+    test("symlink resolved path: listing, search and tags leave out an alias of a denied note", async () => {
+      const { app, server } = ctx;
+      const indexed = [file("Public/a.md"), file("Public/link/secret.md"), file("Public/alias.md")];
+      app.vault._files = indexed;
+      app.vault._markdownFiles = indexed;
+      app.vault._cachedRead = "needle";
+      app.metadataCache.getFileCache = () => Object.assign(new CachedMetadata(), { tags: [{ tag: "#t" }] });
+      _prepareSimpleSearchMock.behavior = () => () => {
+        const r = new SearchResult();
+        r.score = 1;
+        r.matches = [[0, 1]];
+        return r;
+      };
+      app.vault.adapter._exists = false;
+      const listed = await request(server).get("/vault/Public/").set("Authorization", auth).expect(200);
+      expect(listed.body.files).toEqual(["a.md"]);
+      const found = await request(server).post("/search/simple/?query=needle").set("Authorization", auth).expect(200);
+      expect(found.body.map((r: { filename: string }) => r.filename)).toEqual(["Public/a.md"]);
+      const tags = await request(server).get("/tags/").set("Authorization", auth).expect(200);
+      expect(tags.body.tags).toEqual([{ name: "t", count: 1 }]);
+    });
+
+    test("symlink resolved path: both the supplied and the resolved path must be allowed", async () => {
+      ctx.handler.operations.guard.engine.fileRules = parseRulesFile("deny folder Public/link/**\n").grouped;
+      fs.writeFileSync(path.join(vault, "Private", "ok.md"), "o");
+      const res = await request(ctx.server).get("/vault/Public/link/ok.md").set("Authorization", auth);
+      expect([res.status, res.body.errorCode]).toEqual([403, ACCESS_DENIED]);
+      await request(ctx.server).get("/vault/Private/ok.md").set("Authorization", auth).expect(200);
+    });
+  });
+
+  test("commands need a setting: REST execution is refused and audited until allowCommands is on", async () => {
+    ctx = setup(securitySettings(), "");
+    const command = new Command();
+    command.id = "cmd";
+    ctx.app.commands.commands[command.id] = command;
+    const res = await request(ctx.server).post("/commands/cmd/").set("Authorization", auth);
+    expect([res.status, res.body.errorCode]).toEqual([403, ACCESS_DENIED]);
+    expect(ctx.app._executeCommandById).toBeUndefined();
+    expect(await ctx.audit.lines()).toContain("op: command");
+    const listed = await request(ctx.server).get("/commands/").set("Authorization", auth).expect(200);
+    expect(listed.body.commands.map((c: Command) => c.id)).toEqual(["cmd"]);
+    await expect(mcpTool("command_execute")({ commandId: "cmd" })).rejects.toThrow(/Access denied/);
+    expect(ctx.app._executeCommandById).toBeUndefined();
+    expect(await mcpTool("command_list")({})).toBeTruthy();
+
+    ctx.handler.settings.allowCommands = true;
+    await request(ctx.server).post("/commands/cmd/").set("Authorization", auth).expect(204);
+    expect(ctx.app._executeCommandById).toEqual(["cmd"]);
+    ctx.handler.settings.readOnlyMode = true;
+    const readOnly = await request(ctx.server).post("/commands/cmd/").set("Authorization", auth);
+    expect([readOnly.status, readOnly.body.errorCode]).toEqual([403, WRITE_DENIED]);
+  });
+
+  test("commands need a setting: off by default", () => {
+    expect(SECURITY_FILTER_DEFAULTS.allowCommands).toBe(false);
+  });
+
+  test("open file filtered: a denied path is not opened over REST or MCP", async () => {
+    ctx = setup(securitySettings());
+    const opened: string[] = [];
+    ctx.app.workspace.openLinkText = async (p: string) => {
+      opened.push(p);
+    };
+    const res = await request(ctx.server).post("/open/Private/s.md").set("Authorization", auth);
+    expect([res.status, res.body.errorCode]).toEqual([403, ACCESS_DENIED]);
+    await expect(mcpTool("open_file")({ path: "Private/s.md" })).rejects.toThrow(/Access denied/);
+    expect(opened).toEqual([]);
+    expect(await ctx.audit.lines()).toContain("op: open");
+    await request(ctx.server).post("/open/Public/a.md").set("Authorization", auth).expect(200);
+    expect(opened).toEqual(["Public/a.md"]);
+  });
+
+  test("binary size leak: a denied file's size is never stated", async () => {
+    ctx = setup(securitySettings());
+    const big = file("Private/s.png");
+    big.stat.size = 999_999_999;
+    ctx.app.vault._getAbstractFileByPath = big;
+    const read = mcpTool("vault_read_binary");
+    const errors: string[] = [];
+    for (const as of ["auto", "bytes"]) {
+      errors.push(await read({ path: "Private/s.png", as }).then(String, (e: Error) => e.message));
+    }
+    const plain = await mcpTool("vault_read")({ path: "Private/s.png" }).then(String, (e: Error) => e.message);
+    expect(errors).toEqual([plain, plain]);
+    expect(plain).toMatch(/Access denied/);
   });
 });
